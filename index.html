@@ -561,7 +561,7 @@ function whaleState(){if(typeof snapFresh==='function'&&snapFresh()&&SNAP.flow){
    fired and none disagreeing), counted only if issued with >= `scalpMin` minutes left and the price has not already run > 1σ the called way.
    Win = price reaches +target before -stop within `scalpWin` minutes (target = stop = max(k·σ·√scalpWin, floor bps)); neither = timeout.
    ====================================================================================================== */
-const SBC={early:6,need:.6,scalpMin:3,scalpWin:4,scalpK:.8,scalpFloor:1.5};
+const SBC={early:6,need:.6,scalpMin:3,scalpWin:4,scalpK:.5,scalpFloor:1.5};
 function endGate(ev,o){/* the NON-price gates of an ending call; shared by the live card and the replay */
  const side=ev.P>=.5?1:-1,Ps=side>0?ev.P:1-ev.P,why=[];
  if(o.secLeft<15)why.push('Under 15 seconds left: too late to place or fill an order reliably');if(o.secLeft>900.5)why.push('Window has not started yet');
@@ -999,8 +999,8 @@ function winDecision(ev,st){
  const WT={validation:.35,sources:.2,prior:.1,noise:.2,context:.15};let cs=0;for(const q in WT)cs+=WT[q]*P[q];cs=Math.round(100*cs);
  con.push(...(G.soft||[]));const hard=why.length>0,dir=hard?'WAIT':sideTxt(side),core=whyCore.length?'WAIT':sideTxt(side);const ic=intelCtx(side,st.px);pro.push(...ic.pro);con.push(...ic.con);
  /* SETUP GRADE: how good the whole opportunity is (needs a market price) */
- let grade='n/a',gs=null;if(edgeSide!=null){const tm=st.secLeft>=45&&st.secLeft<=780?1:st.secLeft>=15?.5:0,liq=st.mode=='live'&&SNAP.book&&SNAP.book.binance?clamp(1-(SNAP.book.binance.spreadBps||0)/4,0,1):.6;
-  gs=Math.round(100*(.4*clamp(edgeSide/.10,0,1)+.25*clamp((Ps-.5)/.35,0,1)+.15*tm+.1*clamp(Math.abs(ev.dBps)/(2*Math.max(st.basis,.5)),0,1)+.1*liq));grade=gs>=85?'A+':gs>=72?'A':gs>=58?'B':gs>=45?'C':'F';if(hard&&RK.indexOf(grade)>1)grade='C'}
+ let grade='n/a',gs=null;if(edgeSide!=null||unpriced){const tm=st.secLeft>=45&&st.secLeft<=780?1:st.secLeft>=15?.5:0,liq=st.mode=='live'&&SNAP.book&&SNAP.book.binance?clamp(1-(SNAP.book.binance.spreadBps||0)/4,0,1):.6;
+  gs=Math.round(100*((edgeSide==null?0:.4*clamp(edgeSide/.10,0,1))+.25*clamp((Ps-.5)/.35,0,1)+.15*tm+.1*clamp(Math.abs(ev.dBps)/(2*Math.max(st.basis,.5)),0,1)+.1*liq));if(edgeSide==null)gs=Math.min(99,Math.round(gs/.6));grade=gs>=85?'A+':gs>=72?'A':gs>=58?'B':gs>=45?'C':'F';if(hard&&RK.indexOf(grade)>1)grade='C'}
  const maxPay=Math.max(0,Ps-em-(nz('wfee')||0)/100);
  return{unpriced,side,Ps,dir,core,whyCore,why,pro,con,al:ic.al,conf:{score:cs,label:cs>=70?'High':cs>=45?'Medium':'Low',P,WT},grade,gs,edgeSide,maxPay}}
 function drawWin(ev,st){const cv=$('wc');if(!cv)return;const r=devicePixelRatio||1,w=cv.clientWidth,hh=cv.clientHeight;cv.width=w*r;cv.height=hh*r;const g=cv.getContext('2d');g.scale(r,r);
@@ -1026,7 +1026,7 @@ function renderWin(){const st=winState(),B=$('wout');if(!B)return;
  <div class="t4"><div class="h"><div class="k">Direction · what the model thinks</div><div class="v ${ev.P>=.5?'up':'dn'}">${ev.P>=.5?'▲ UP':'▼ DOWN'}</div><div class="s">P(finish above) ${pc(ev.P)} · below ${pc(1-ev.P)}</div></div>
  <div class="h"><div class="k">Trade call · worth acting on?</div><div class="v ${wc}">${dd.dir}</div><div class="s">${dd.dir=='WAIT'?dd.why.length+' blocking reason'+(dd.why.length==1?'':'s')+': '+dd.why[0]:dd.unpriced?'every gate passes; the market price is not checked yet (type it in to verify the edge)':'passes every gate'}</div></div>
  <div class="h"><div class="k">Confidence · is the number reliable?</div><div class="v">${cf.label} ${cf.score}</div><div class="s">${calTxt}</div></div>
- <div class="h"><div class="k">Setup grade · is the trade good?</div><div class="v ${gc(dd.grade)}">${dd.grade}${dd.gs!=null?' <span class="s">'+dd.gs+'/100</span>':''}</div><div class="s">${dd.grade=='n/a'?'needs the market price':'edge, odds, time, liquidity'}</div></div></div>
+ <div class="h"><div class="k">Setup grade · is the trade good?</div><div class="v ${gc(dd.grade)}">${dd.grade}${dd.gs!=null?' <span class="s">'+dd.gs+'/100</span>':''}</div><div class="s">${dd.grade=='n/a'?'needs the market price':dd.unpriced?'auto: odds, time, distance, liquidity (edge excluded until you type the market price)':'edge, odds, time, liquidity'}</div></div></div>
  <div class="pbar"><i style="width:${pc(ev.P)}"></i></div><div class="gl"><span class="up">UP ${pc(ev.P)}</span><span class="dn">DOWN ${pc(1-ev.P)}</span></div>
  ${pMkt==null?`<div class="note">Fair price: UP ${c1(ev.P)} · DOWN ${c1(1-ev.P)}. Enter the market's UP price above to see the edge. Buying ${sideTxt(dd.side)} is only worth it below about <b>${c1(dd.maxPay)}</b> (probability minus your edge and fee margins).</div>`:`<div class="note">Market UP ${c1(pMkt)} · edge after fees: UP <b class="${ev.edge.up>0?'up':'dn'}">${(ev.edge.up*100).toFixed(1)}</b> · DOWN <b class="${ev.edge.dn>0?'up':'dn'}">${(ev.edge.dn*100).toFixed(1)}</b> points. A high probability is not an edge if the market already prices it in.</div>`}
  <canvas id="wc" style="height:150px;margin-top:6px"></canvas><div class="note">Blue: P(finish above) as the window went. Dashed grey: if the price just holds here. Green/red dashed: your minimum probability. If price holds: ${ev.hold.filter(q=>q.p!=null).map(q=>q.m+'m left → '+pc(q.p,0)).join(' · ')||'–'}.</div>
@@ -1230,7 +1230,7 @@ function renderCalls(){const B=$('calls');if(!B)return;const W=LASTW;if(!W||!W.d
  else{const b=sl>=SBC.scalpMin*60?scalpBias(detAt(LB)):null;
   if(b&&b.dir){sh=tag(b.dir);sc=cl(sh);ss=`Setup forming: ${b.f.map(q=>q.nm).join(' + ')}. It is recorded once a minute has elapsed and price has not already run away.`}
   else if(b&&b.conflict){sh='WAIT';ss='Detectors disagree (reversal vs fakeout/sweep), so no scalp call.'}
-  else{sh='WAIT';ss=sl<SBC.scalpMin*60?'Under '+SBC.scalpMin+' min left: scalps are not started this late.':'No reversal, fakeout, sweep or exhaustion setup right now.'}}
+  else{sh='WAIT';const dt=detAt(LB),nr=dt?['rev','fake','sweep','exh'].map(n=>n+' '+Math.round(dt[n].score||0)+'/'+DET_THR[n]).join(' · '):'';ss=sl<SBC.scalpMin*60?'Under '+SBC.scalpMin+' min left: scalps are not started this late.':'No reversal, fakeout, sweep or exhaustion setup right now'+(nr?' (detector score / needed: '+nr+')':'')+'.'}}
  const wl=(o)=>o.w+o.l?`${o.w}W–${o.l}L · ${pc(o.w/(o.w+o.l),0)}`:'no decided calls yet';
  const box=(t,sub,v,c,s,rec)=>`<div class="h" style="text-align:left;flex:1;min-width:150px"><div class="k">${t}</div><div class="k">${sub}</div><div class="v ${c}" style="font-size:30px">${v}</div><div class="s k">${s}</div><div class="k" style="margin-top:4px">Record: ${rec}</div></div>`;
  const an=autoNeed();
