@@ -73,6 +73,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
 <div class="card" id="main"></div>
 <div class="card" id="mtf"></div>
 <div class="card" id="reg"></div>
+<div class="card" id="lpress"></div>
 <div class="card" id="flow"></div>
 <div class="card"><div class="k">Price with support/resistance (green/red dashed), entry zone (blue), stop and targets</div><canvas id="c1"></canvas></div>
 <div class="card" id="val"></div>
@@ -747,15 +748,19 @@ function liqStart(){if(LQ.ws||typeof WebSocket=='undefined')return;try{const ws=
  ws.onerror=()=>{LQ.ok=false;LQ.err='stream blocked or unreachable'};ws.onclose=()=>{LQ.ok=false;LQ.ws=null;setTimeout(liqStart,20000)}}catch(e){LQ.ok=false;LQ.err=String(e.message).slice(0,60)}}
 
 /* push prices: WebSocket ticks from Binance (market-data host) and Coinbase make the price near real-time; REST stays as fallback */
-let WP={b:null,bt:0,c:null,ct:0,wsb:null,wsc:null,tb:0,tc:0,lat:null};
+const LPH=['wss://data-stream.binance.vision','wss://stream.binance.us:9443','wss://stream.binance.com:9443'];let LP={tr:[],imb:null,bv:0,av:0,dt:0,tt:0,host:''};
+let WP={hi:0,b:null,bt:0,c:null,ct:0,wsb:null,wsc:null,tb:0,tc:0,lat:null};
 function wsPrice(){if(typeof WebSocket=='undefined')return;const now=Date.now();
- if(!WP.wsb&&now-WP.tb>20000){WP.tb=now;try{const w=new WebSocket(lsGet('btc15_wsb')||'wss://data-stream.binance.vision/ws/btcusdt@trade');WP.wsb=w;w.onmessage=m=>{try{const j=JSON.parse(m.data);if(j.p){WP.b=+j.p;WP.bt=Date.now();if(j.E){const l=Date.now()-j.E;WP.lat=l>=0&&l<5000?l:null}dQuick()}}catch(_){}};w.onclose=w.onerror=()=>{WP.wsb=null}}catch(_){}}
+ if(!WP.wsb&&now-WP.tb>3000){WP.tb=now;try{const ov=lsGet('btc15_wsb'),H=LPH,u=ov||H[WP.hi%H.length]+'/stream?streams=btcusdt@trade/btcusdt@depth20@100ms',w=new WebSocket(u);let got=0;WP.wsb=w;LP.host=ov?'custom':H[WP.hi%H.length].replace('wss://','').split(':')[0].split('/')[0];w.onmessage=m=>{try{let j=JSON.parse(m.data);if(j.data)j=j.data;got=1;const nw=Date.now();
+  if(j.bids&&j.asks){let bv=0,av=0;for(const x of j.bids)bv+=+x[1];for(const x of j.asks)av+=+x[1];if(bv+av>0){LP.imb=(bv-av)/(bv+av);LP.bv=bv;LP.av=av;LP.dt=nw}}
+  else if(j.p){WP.b=+j.p;WP.bt=nw;const q=+j.q;if(q>0){LP.tr.push([j.T||nw,q,j.m?-1:1]);if(LP.tr.length>40000)LP.tr.splice(0,10000)}if(j.E){const l=nw-j.E;WP.lat=l>=0&&l<5000?l:null}LP.tt=nw}
+  dQuick()}catch(_){}};w.onclose=w.onerror=()=>{if(WP.wsb===w){WP.wsb=null;if(!got)WP.hi++}}}catch(_){WP.hi++}}
  if(!WP.wsc&&now-WP.tc>20000){WP.tc=now;try{const w=new WebSocket(lsGet('btc15_wsc')||'wss://ws-feed.exchange.coinbase.com');WP.wsc=w;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD'],channels:['ticker']}));w.onmessage=m=>{try{const j=JSON.parse(m.data);if(j.type=='ticker'&&j.price){WP.c=+j.price;WP.ct=Date.now()}}catch(_){}};w.onclose=w.onerror=()=>{WP.wsc=null}}catch(_){}}}
 let DQT=0;
 function dQuick(){const S=SNAP;if(!S||!S.direct||Date.now()-DQT<400)return;DQT=Date.now();const now=Date.now(),b=now-WP.bt<5000?WP.b:null,c=now-WP.ct<8000?WP.c:null;if(b==null)return;
  const by=Object.assign({},S.price.by);by.binance=b;if(c!=null)by.coinbase=c;const sp=[by.binance,by.coinbase].filter(x=>x!=null).sort((x,y)=>x-y);
  S.price.by=by;S.price.consensus=sp.length==2?(sp[0]+sp[1])/2:sp[0];S.price.gapBps=sp.length>1?(sp[1]-sp[0])/S.price.consensus*1e4:null;
- if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,by.binance);S.window.lo=Math.min(S.window.lo??1e18,by.binance)}S.window.secLeft=(S.window.end-now)/1e3}
+ if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,by.binance);S.window.lo=Math.min(S.window.lo??1e18,by.binance)}S.window.secLeft=(S.window.end-now)/1e3;if(typeof fastRender=='function')fastRender()}
 async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=performance.now(),slow=now-DCH.t>=5000,WH=10;
  const [tk,k15,k1]=await Promise.all([bj('/api/v3/ticker/price?symbol=BTCUSDT').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=3').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20').catch(e=>({err:e.message}))]);
  const ms=Math.round(performance.now()-t0);if(!Array.isArray(k15)||!Array.isArray(k1))throw new Error((k15&&k15.err)||(k1&&k1.err)||'no candles');
@@ -820,7 +825,7 @@ function render(){if(!M.length)return;if(ENG)renderEng(ENG);const th=+$('th').va
  let sb=0,sv=0,d5=0,d20=0;for(let k=L-19;k<=L;k++){sb+=bu[k];sv+=v[k];d20+=2*bu[k]-v[k];if(k>L-5)d5+=2*bu[k]-v[k]}
  const sh=sb/sv,pos=clamp(.5+(sh-.5)*4,0,1),sl=SRCL[SRC],mz=Math.max(...[0,1,2,3,4].map(q=>CX[L-q].vz)),ab=x.vz>1.5&&Math.abs(c[L]-o[L])<.3*atr[L]&&Math.abs(2*bu[L]-v[L])/v[L]>.12;
  const pr20=c[L]-c[L-20],cd=cvd[L]-cvd[L-20],fm=n=>(n>=0?'+':'')+n.toFixed(1);
- $('flow').innerHTML=`<div class="k">Buy / sell pressure (last 20 bars)</div><span class="badge ${sl[1]}">${sl[0]}</span><div class="gauge"><i style="left:${pc(pos)}"></i></div><div class="gl"><span class="dn">Sellers ${pc(1-sh)}</span><span class="up">Buyers ${pc(sh)}</span></div>
+ $('flow').innerHTML=`<div class="k">Buy / sell pressure (last 20 fifteen-minute bars, slow)</div><span class="badge ${sl[1]}">${sl[0]}</span><div class="gauge"><i style="left:${pc(pos)}"></i></div><div class="gl"><span class="dn">Sellers ${pc(1-sh)}</span><span class="up">Buyers ${pc(sh)}</span></div>
  <div class="g2" style="margin-top:8px"><div class="h"><div class="k">Volume delta (5 / 20 bars)</div><div class="v">${fm(d5)} / ${fm(d20)} BTC</div></div><div class="h"><div class="k">CVD (20 bars) vs price</div><div class="v">${cd>=0?'▲':'▼'} CVD, ${pr20>=0?'▲':'▼'} price${cd*pr20<0?' (diverging)':''}</div></div>
  <div class="h"><div class="k">Volume spike</div><div class="v">${mz>2?'Yes ('+mz.toFixed(1)+'σ)':'No'}</div></div><div class="h"><div class="k">Large trades</div><div class="v">${SRC=='exec'&&D[L].n?(x.ls>2?'Elevated':'Normal'):'n/a'}</div></div></div>
  <div class="note">${ab?'Possible absorption: heavy '+(2*bu[L]-v[L]>0?'buying':'selling')+' with little price movement (inferred). ':''}Needle magnified 4× around 50%. <b>Not available here:</b> order-book depth, liquidity walls, open interest, funding, liquidations and live updates (need a live exchange connection).</div>`;
@@ -1073,10 +1078,10 @@ function adoptCal(c){if(!c||WR||!c.lockbox)return;WPAR={a:c.a,b:0,c:c.c,fitted:!
 let SFAIL=0,SLOOP=0,DBASE=null,OVT=0,OVMS=0,OVN=0,OVERR='';
 function lsGet(k){try{return localStorage.getItem(k)}catch(_){return null}}function lsSet(k,v){try{localStorage.setItem(k,v)}catch(_){}}
 function connect(u){SBASE=u.replace(/\/$/,'');lsSet('btc15_url',SBASE);clearInterval(SPOLL);const my=++SLOOP;
- const loop=async()=>{if(my!=SLOOP)return;await pollOnce();SFAIL=snapFresh()?0:SFAIL+1;try{tick()}catch(e){OVERR=String(e&&e.message||e)}setTimeout(loop,SFAIL>2?6000:2000)};loop()}
+ const loop=async()=>{if(my!=SLOOP)return;await pollOnce();SFAIL=snapFresh()?0:SFAIL+1;try{tick()}catch(e){OVERR=String(e&&e.message||e)}setTimeout(loop,SFAIL>2?6000:SNAP&&SNAP.direct?1200:2000)};loop()}
 /* live forming bar: appended to the closed bars so the horizon models, regime, flow and charts follow the market continuously */
 function overlay(force){if(BUSY||!DBASE||!M.length||!snapFresh()||SNAP.file||!SNAP.window||!SNAP.price||!SNAP.price.consensus)return;
- if(!force&&Date.now()-OVT<5000)return;const W=SNAP.window,last=DBASE[DBASE.length-1];if(last.t+9e5!==W.start||W.ref==null)return;
+ if(!force&&Date.now()-OVT<(SNAP&&SNAP.direct&&Date.now()-WP.bt<3000?2500:5000))return;const W=SNAP.window,last=DBASE[DBASE.length-1];if(last.t+9e5!==W.start||W.ref==null)return;
  const t0=performance.now(),px=(SNAP.price.by&&SNAP.price.by.binance)||SNAP.price.consensus,fl=(SNAP.flow||{}).binance,el=Math.max(120,(nowS()-W.start)/1e3),sc=900/el;
  const hi=Math.max(W.hi??-1e18,W.ref,px),lo=Math.min(W.lo??1e18,W.ref,px);
  let v=null,bv=null;if(fl&&fl.volWin!=null){v=fl.volWin*sc;bv=fl.buyWin*sc}else{const q=DBASE[DBASE.length-1];v=q.v;bv=q.bv}
@@ -1092,7 +1097,20 @@ function renderSrcSafe(){const a=document.activeElement;if(a&&(a.id=='surl'))ret
 let HSTALE=0;
 function maybeHist(){if(BUSY||SBASE==null||!snapFresh()||SNAP.file||!SNAP.window||Date.now()-LASTHIST<Math.min(300000,45000*Math.pow(2,HSTALE)))return;const need=!HISTSRC||(D[LB].t+9e5<SNAP.window.start&&nowS()>SNAP.window.start+6000);
  if(need){LASTHIST=Date.now();HSTALE=Math.min(3,HSTALE+1);loadHist(true).then(()=>{try{if(D.length&&DBASE&&DBASE[DBASE.length-1].t+9e5>=SNAP.window.start)HSTALE=0}catch(_){}})}else HSTALE=0}
-setInterval(()=>{if(M.length&&!BUSY&&winState().mode!='replay')renderWin()},1000);
+
+/* real-time layer: websocket trades drive the window card and the live pressure card between slower polls */
+let FRT=0;
+function fastRender(){const n=performance.now();if(n-FRT<250)return;FRT=n;try{lpRender();if(M.length&&!BUSY&&winState().mode!='replay')renderWin()}catch(e){OVERR=String(e&&e.message||e)}}
+function lpSum(ms){const now=Date.now(),a=LP.tr;let b=0,s=0;for(let i=a.length-1;i>=0;i--){const x=a[i];if(x[0]<now-ms)break;if(x[2]>0)b+=x[1];else s+=x[1]}return{b,s,v:b+s,sh:b+s>0?b/(b+s):null,d:b-s}}
+function lpRender(){const B=$('lpress');if(!B)return;const now=Date.now(),fresh=now-LP.tt<5000;
+ if(!SNAP||!SNAP.direct){B.innerHTML='<div class="k">LIVE pressure (real time)</div><div class="note">Shows in direct mode, from the live trade stream.</div>';return}
+ if(!fresh){B.innerHTML='<div class="k">LIVE pressure (real time)</div><div class="note">Waiting for the live trade stream'+(LP.host?' ('+LP.host+')':'')+'. Trying other Binance hosts automatically. Until it connects, the slower meter below is all that updates.</div>';return}
+ const w=[['15 sec',15e3],['1 min',6e4],['5 min',3e5]].map(([n,ms])=>[n,lpSum(ms)]),m=w[1][1],pos=m.sh==null?.5:clamp(.5+(m.sh-.5)*4,0,1),lab=m.sh==null||m.v<.05?['Quiet','nu']:m.sh>.58?['Buyers in control','up']:m.sh<.42?['Sellers in control','dn']:m.sh>.53?['Slightly buyers','up']:m.sh<.47?['Slightly sellers','dn']:['Balanced','nu'];
+ const im=LP.imb,imt=im==null||now-LP.dt>5000?'–':(im>=0?'▲ bids ':'▼ asks ')+Math.abs(im*100).toFixed(0)+'%';
+ B.innerHTML=`<div class="k">LIVE pressure · every trade, real time</div><span class="badge ${lab[1]}">${lab[0]}</span><div class="gauge"><i style="left:${pc(pos)}"></i></div><div class="gl"><span class="dn">Sellers ${m.sh==null?'–':pc(1-m.sh,0)}</span><span class="up">Buyers ${m.sh==null?'–':pc(m.sh,0)}</span></div>
+ <div class="g2" style="margin-top:8px">${w.map(([n,r])=>`<div class="h"><div class="k">Taker delta · ${n}</div><div class="v ${r.d>0?'up':r.d<0?'dn':''}">${r.d>=0?'+':''}${r.d.toFixed(2)} BTC</div><div class="s">${r.sh==null?'no trades':pc(r.sh,0)+' buying'}</div></div>`).join('')}<div class="h"><div class="k">Order book (top 20)</div><div class="v ${im>0?'up':im<0?'dn':''}">${imt}</div></div></div>
+ <div class="note">Binance trades via ${LP.host}${WP.lat!=null?' · ~'+WP.lat+' ms behind':''}. Updates several times a second. The meter below uses 15-minute bars, so it moves slowly by design.</div>`}
+setInterval(()=>{if(M.length&&!BUSY&&winState().mode!='replay')renderWin();try{lpRender()}catch(_){}},500);
 ['wm','wref','wpx','wsec','wmk','wfee','wneed','wedge','wsl'].forEach(i=>{const e=$(i);if(e){e.oninput=()=>{if(i=='wm')WSEL=e.value;renderWin()}}});
 $('wbasis').onchange=()=>{WBASIS=+$('wbasis').value||0;if(M.length){winBuild(WBASIS);renderWin()}};
 /* load history from the local server: 15m with taker volume + 1m paths, then train here */
