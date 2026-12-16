@@ -716,26 +716,39 @@ function dBook(d,mid){const bids=d.bids.map(x=>[+x[0],+x[1]]),asks=d.asks.map(x=
 
 const FB=Object.assign({fut:'https://fapi.binance.com',bybit:'https://api.bybit.com',okx:'https://www.okx.com'},(()=>{try{return JSON.parse(lsGet('btc15_fb')||'{}')}catch(_){return{}}})());
 const fT=async(fn)=>{const t=performance.now();try{return{ok:true,d:await fn(),ms:Math.round(performance.now()-t)}}catch(e){return{ok:false,err:String(e.message||e).slice(0,90)}}};
+const FG={};function gate(k,fn){const g=FG[k]||(FG[k]={n:0,t:0,last:null});if(g.n>=3&&Date.now()-g.t<60000&&g.last)return Promise.resolve(g.last);g.t=Date.now();return fT(fn).then(x=>{g.n=x.ok?0:g.n+1;g.last=x;return x})}
 async function dFut(){const o={};await Promise.all([
- fT(async()=>{const b=FB.fut,[pi,oi]=await Promise.all([dj(b+'/fapi/v1/premiumIndex?symbol=BTCUSDT'),dj(b+'/fapi/v1/openInterest?symbol=BTCUSDT')]),mark=+pi.markPrice,r={price:mark,funding:+pi.lastFundingRate,oi_usd:+oi.openInterest*mark};
+ gate('binance_fut',async()=>{const b=FB.fut,[pi,oi]=await Promise.all([dj(b+'/fapi/v1/premiumIndex?symbol=BTCUSDT'),dj(b+'/fapi/v1/openInterest?symbol=BTCUSDT')]),mark=+pi.markPrice,r={price:mark,funding:+pi.lastFundingRate,oi_usd:+oi.openInterest*mark};
   const [h,l,dp]=await Promise.all([dj(b+'/futures/data/openInterestHist?symbol=BTCUSDT&period=5m&limit=2').catch(()=>null),dj(b+'/futures/data/globalLongShortAccountRatio?symbol=BTCUSDT&period=5m&limit=1').catch(()=>null),dj(b+'/fapi/v1/depth?symbol=BTCUSDT&limit=500').catch(()=>null)]);
   if(Array.isArray(h)&&h.length>=2)r.oiChg=+h[h.length-1].sumOpenInterestValue/+h[h.length-2].sumOpenInterestValue-1;if(Array.isArray(l)&&l.length)r.ls=+l[l.length-1].longShortRatio;if(dp&&dp.bids)r.book=dBook(dp);return r}).then(x=>o.binance_fut=x),
- fT(async()=>{const b=FB.bybit,t=await dj(b+'/v5/market/tickers?category=linear&symbol=BTCUSDT');if(String(t.retCode)!='0')throw new Error('Bybit: '+String(t.retMsg).slice(0,60));const q=t.result.list[0],r={price:+q.lastPrice,funding:+q.fundingRate,oi_usd:q.openInterestValue!=null?+q.openInterestValue:null};
+ gate('bybit',async()=>{const b=FB.bybit,t=await dj(b+'/v5/market/tickers?category=linear&symbol=BTCUSDT');if(String(t.retCode)!='0')throw new Error('Bybit: '+String(t.retMsg).slice(0,60));const q=t.result.list[0],r={price:+q.lastPrice,funding:+q.fundingRate,oi_usd:q.openInterestValue!=null?+q.openInterestValue:null};
   try{const ob=await dj(b+'/v5/market/orderbook?category=linear&symbol=BTCUSDT&limit=200');r.book=dBook({bids:ob.result.b,asks:ob.result.a})}catch(_){}return r}).then(x=>o.bybit=x),
- fT(async()=>{const b=FB.okx,i='BTC-USDT-SWAP',t=await dj(b+'/api/v5/market/ticker?instId='+i),r={price:+t.data[0].last};
+ gate('okx',async()=>{const b=FB.okx,i='BTC-USDT-SWAP',t=await dj(b+'/api/v5/market/ticker?instId='+i),r={price:+t.data[0].last};
   const [oi,fr,bk]=await Promise.all([dj(b+'/api/v5/public/open-interest?instType=SWAP&instId='+i).catch(()=>null),dj(b+'/api/v5/public/funding-rate?instId='+i).catch(()=>null),dj(b+'/api/v5/market/books?instId='+i+'&sz=200').catch(()=>null)]);
   try{r.oi_usd=+oi.data[0].oiUsd}catch(_){}try{r.funding=+fr.data[0].fundingRate}catch(_){}try{r.book=dBook({bids:bk.data[0].bids,asks:bk.data[0].asks})}catch(_){}return r}).then(x=>o.okx=x)]);return o}
 let LQ={ev:[],ok:false,err:'starting',ws:null,since:0};
 function liqStart(){if(LQ.ws||typeof WebSocket=='undefined')return;try{const ws=new WebSocket(lsGet('btc15_liq')||'wss://fstream.binance.com/ws/btcusdt@forceOrder');LQ.ws=ws;
  ws.onopen=()=>{LQ.ok=true;LQ.err=null;LQ.since=Date.now()};ws.onmessage=m=>{try{const o=JSON.parse(m.data).o;if(o){const pr=+(o.ap||o.p),q=+(o.z||o.q);LQ.ev.push([+(o.T||Date.now()),o.S=='SELL'?'long':'short',pr*q]);if(LQ.ev.length>3000)LQ.ev.shift()}}catch(_){}};
  ws.onerror=()=>{LQ.ok=false;LQ.err='stream blocked or unreachable'};ws.onclose=()=>{LQ.ok=false;LQ.ws=null;setTimeout(liqStart,20000)}}catch(e){LQ.ok=false;LQ.err=String(e.message).slice(0,60)}}
+
+/* push prices: WebSocket ticks from Binance (market-data host) and Coinbase make the price near real-time; REST stays as fallback */
+let WP={b:null,bt:0,c:null,ct:0,wsb:null,wsc:null,tb:0,tc:0,lat:null};
+function wsPrice(){if(typeof WebSocket=='undefined')return;const now=Date.now();
+ if(!WP.wsb&&now-WP.tb>20000){WP.tb=now;try{const w=new WebSocket(lsGet('btc15_wsb')||'wss://data-stream.binance.vision/ws/btcusdt@trade');WP.wsb=w;w.onmessage=m=>{try{const j=JSON.parse(m.data);if(j.p){WP.b=+j.p;WP.bt=Date.now();if(j.E){const l=Date.now()-j.E;WP.lat=l>=0&&l<5000?l:null}dQuick()}}catch(_){}};w.onclose=w.onerror=()=>{WP.wsb=null}}catch(_){}}
+ if(!WP.wsc&&now-WP.tc>20000){WP.tc=now;try{const w=new WebSocket(lsGet('btc15_wsc')||'wss://ws-feed.exchange.coinbase.com');WP.wsc=w;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD'],channels:['ticker']}));w.onmessage=m=>{try{const j=JSON.parse(m.data);if(j.type=='ticker'&&j.price){WP.c=+j.price;WP.ct=Date.now()}}catch(_){}};w.onclose=w.onerror=()=>{WP.wsc=null}}catch(_){}}}
+let DQT=0;
+function dQuick(){const S=SNAP;if(!S||!S.direct||Date.now()-DQT<400)return;DQT=Date.now();const now=Date.now(),b=now-WP.bt<5000?WP.b:null,c=now-WP.ct<8000?WP.c:null;if(b==null)return;
+ const by=Object.assign({},S.price.by);by.binance=b;if(c!=null)by.coinbase=c;const sp=[by.binance,by.coinbase].filter(x=>x!=null).sort((x,y)=>x-y);
+ S.price.by=by;S.price.consensus=sp.length==2?(sp[0]+sp[1])/2:sp[0];S.price.gapBps=sp.length>1?(sp[1]-sp[0])/S.price.consensus*1e4:null;
+ if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,S.price.consensus);S.window.lo=Math.min(S.window.lo??1e18,S.price.consensus)}S.window.secLeft=(S.window.end-now)/1e3}
 async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=performance.now(),slow=now-DCH.t>=5000,WH=10;
  const [tk,k15,k1]=await Promise.all([bj('/api/v3/ticker/price?symbol=BTCUSDT').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=3').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20').catch(e=>({err:e.message}))]);
  const ms=Math.round(performance.now()-t0);if(!Array.isArray(k15)||!Array.isArray(k1))throw new Error((k15&&k15.err)||(k1&&k1.err)||'no candles');
- if(slow){DCH.t=now;const [dp,ag,cb]=await Promise.all([bj('/api/v3/depth?symbol=BTCUSDT&limit=500').catch(()=>null),bj('/api/v3/aggTrades?symbol=BTCUSDT&limit=1000').catch(()=>null),dj(CBH+'/products/BTC-USD/ticker').catch(e=>({err:e.message}))]);DCH.dp=dp;DCH.ag=ag;DCH.cb=cb;DCH.cbT=Date.now()}
- if(now-(DCH.ft||0)>=6000){DCH.ft=now;DCH.fut=await dFut()}
+ if(slow){DCH.t=now;(async()=>{const [dp,ag,cb]=await Promise.all([bj('/api/v3/depth?symbol=BTCUSDT&limit=500').catch(()=>null),bj('/api/v3/aggTrades?symbol=BTCUSDT&limit=1000').catch(()=>null),dj(CBH+'/products/BTC-USD/ticker').catch(e=>({err:e.message}))]);DCH.dp=dp;DCH.ag=ag;DCH.cb=cb;DCH.cbT=Date.now()})()}
+ if(now-(DCH.ft||0)>=6000){DCH.ft=now;dFut().then(r=>{DCH.fut=r})}
+ wsPrice();
  liqStart();
- const rows15=k15.map(kRow),rows1=k1.map(kRow),bar=rows15.find(r=>r[0]==w0),last1=rows1[rows1.length-1],pxB=tk&&tk.price?+tk.price:last1[4],cbp=DCH.cb&&DCH.cb.price?+DCH.cb.price:null,spot={binance:pxB};if(cbp&&Date.now()-DCH.cbT<20000)spot.coinbase=cbp;
+ const rows15=k15.map(kRow),rows1=k1.map(kRow),bar=rows15.find(r=>r[0]==w0),last1=rows1[rows1.length-1],pxB=Date.now()-WP.bt<5000&&WP.b?WP.b:tk&&tk.price?+tk.price:last1[4],cbp=Date.now()-WP.ct<8000&&WP.c?WP.c:DCH.cb&&DCH.cb.price?+DCH.cb.price:null,spot={binance:pxB};if(cbp&&(Date.now()-DCH.cbT<20000||Date.now()-WP.ct<8000))spot.coinbase=cbp;
  const vals=Object.values(spot).sort((a,b)=>a-b),cons=vals.length==2?(vals[0]+vals[1])/2:vals[0],gap=vals.length>1?(vals[1]-vals[0])/cons*1e4:null;
  const ref=bar?bar[1]:null,hi=bar?Math.max(bar[2],cons):null,lo=bar?Math.min(bar[3],cons):null,path=rows1.filter(r=>r[0]>=w0&&r[0]+6e4<=now).map(r=>[r[0]+6e4,r[4]]);
  const cl1=rows1.filter(r=>r[0]+6e4<=now),s=(a,f)=>a.reduce((x,r)=>x+f(r),0),c5=cl1.slice(-5),c1=cl1.slice(-1);
@@ -748,7 +761,7 @@ async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=perfor
  const fk=Object.keys(fund);if(fk.length)fund.avg=fk.reduce((s,k)=>s+fund[k],0)/fk.length;
  const lsrc=k=>{const x=F[k];return x?(x.ok?{ok:true,err:null,ms:x.ms,off:false,age:0}:{ok:false,off:false,err:x.err,ms:null}):{ok:false,off:false,err:'loading…',ms:null}};
  let liq=null;if(LQ.ok){const sm=w=>{const e=LQ.ev.filter(x=>x[0]>=now-w);return[e.filter(x=>x[1]=='long').reduce((s,x)=>s+x[2],0),e.filter(x=>x[1]=='short').reduce((s,x)=>s+x[2],0)]},a5=sm(3e5),a15=sm(9e5);liq={long5m:a5[0],short5m:a5[1],long15m:a15[0],short15m:a15[1],source:'Binance futures stream, counted since this page opened'}}
- const off={ok:false,off:true,err:'not available in direct mode',ms:null},src={binance:{ok:true,err:null,ms,off:false,age:0},coinbase:cbp?{ok:true,err:null,ms:null,off:false,age:(Date.now()-DCH.cbT)/1e3}:{ok:false,off:false,err:DCH.cb&&DCH.cb.err?DCH.cb.err:'no data',ms:null},binance_fut:lsrc('binance_fut'),bybit:lsrc('bybit'),okx:lsrc('okx'),coinglass:{ok:false,off:true,err:'needs a private API key; not safe in a public page',ms:null},tradingview:{ok:false,off:true,err:'blocked for browsers (no cross-site access)',ms:null},liq_ws:LQ.ok?{ok:true,err:null,ms:null,off:false}:{ok:false,off:false,err:LQ.err,ms:null},calendar:null};
+ const off={ok:false,off:true,err:'not available in direct mode',ms:null},src={binance:{ok:true,err:null,ms:(WP.lat!=null&&Date.now()-WP.bt<5000)?WP.lat:ms,off:false,age:0},coinbase:cbp?{ok:true,err:null,ms:null,off:false,age:0}:{ok:false,off:false,err:DCH.cb&&DCH.cb.err?DCH.cb.err:'no data',ms:null},binance_fut:lsrc('binance_fut'),bybit:lsrc('bybit'),okx:lsrc('okx'),coinglass:{ok:false,off:true,err:'needs a private API key; not safe in a public page',ms:null},tradingview:{ok:false,off:true,err:'blocked for browsers (no cross-site access)',ms:null},liq_ws:LQ.ok?{ok:true,err:null,ms:null,off:false}:{ok:false,off:false,err:LQ.err,ms:null},calendar:null};
  const prev=[...rows15].reverse().find(r=>r[0]+9e5<=now);
  return{v:1,direct:true,ts:Date.now(),stale:false,window:{start:w0,end:w0+9e5,ref,hi,lo,path,secLeft:(w0+9e5-now)/1e3},price:{consensus:cons,by:Object.assign({},spot,byx),gapBps:gap},vol:{sigm:null},book,flow,deriv:Object.assign({oi,funding:fund,oiChg5m:oiChg,lsRatio:ls},liq?{liq}:{}),ta:null,sources:src,window_cal:null,model:null,whaleBtc:WH,events:[],lastWindow:prev?{start:prev[0],open:prev[1],close:prev[4]}:null}}
 /* ---- UI ---- */
