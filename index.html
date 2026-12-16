@@ -48,6 +48,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
 <body>
 <h1>BTC 15m AI Signal Engine</h1>
 <div id="offbanner" class="warn" style="display:none"></div>
+<div id="calls" class="card" style="margin:8px 0"></div>
 <div id="rec" class="card" style="margin:8px 0"></div>
 <div class="sub"><span id="src">Loading…</span> <b id="st"></b> <span id="livepill" class="pill off"><i></i>Not connected</span> <button id="refbtn" class="b" style="margin-left:6px;padding:3px 12px">↻ Refresh data</button> <span id="refmsg" class="k"></span></div>
 <div class="alert" id="alert"></div>
@@ -58,7 +59,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
  <div><label>Seconds left (blank = clock)</label><input id="wsec" type="number" step="1" inputmode="numeric" placeholder="auto"></div>
  <div><label>Market price of UP, cents (optional)</label><input id="wmk" type="number" step="0.5" min="1" max="99" inputmode="decimal" placeholder="e.g. 62"></div>
  <div><label>Fee + slippage per $1 staked, %</label><input id="wfee" type="number" step="0.1" min="0" value="0"></div>
- <div><label>Min probability to trade, %</label><input id="wneed" type="number" step="1" min="50" max="95" value="60"></div>
+ <div><label>Min probability to trade, %</label><input id="wneed" type="number" step="1" min="50" max="95" placeholder="auto (60)"></div>
  <div><label>Min edge over price, points</label><input id="wedge" type="number" step="0.5" min="0" value="3"></div>
  <div><label>Reference-price noise, bps</label><input id="wbasis" type="number" step="0.5" min="0" value="1.5"></div>
  <div id="wslw" style="display:none"><label>Replay: minutes elapsed <b id="wslv">6</b></label><input id="wsl" type="range" min="0" max="14" step="1" value="6"> <button id="wplay" class="b" style="margin-top:6px">▶ Play</button></div></div>
@@ -566,9 +567,9 @@ function endGate(ev,o){/* the NON-price gates of an ending call; shared by the l
  if(o.secLeft<15)why.push('Under 15 seconds left: too late to place or fill an order reliably');if(o.secLeft>900.5)why.push('Window has not started yet');
  if(Ps<o.need)why.push(`${side>0?'UP':'DOWN'} probability ${(Ps*100).toFixed(1)}% is below your ${(o.need*100).toFixed(0)}% minimum`);
  if(Math.abs(ev.dBps)<o.basis&&ev.tau<4)why.push(`Price is within ${o.basis.toFixed(1)} bps of the target (reference-price noise): effectively a coin flip`);
- if(WR&&WR.skill<-.002)why.push('On the untouched lockbox this window model did worse than plain Brownian math');
- if(WR&&WR.conf.lb!=null&&WR.conf.lb<.5)why.push('Lockbox hit rate of its confident calls is not above 50% even at the pessimistic bound');
- return{side,Ps,why}}
+ const soft=[];if(WR&&WR.skill<-.01)why.push('On the untouched lockbox this window model did clearly worse than plain Brownian math');else if(WR&&WR.skill<-.002)soft.push('On the lockbox this window model was slightly worse than plain Brownian math: treat the probability with caution');
+ if(WR&&WR.conf.lb!=null&&WR.conf.lb<.5)soft.push('Not yet proven: the lockbox hit rate of its confident calls is not above 50% at the pessimistic bound (small sample or no edge)');
+ return{side,Ps,why,soft}}
 function scalpBias(t){if(!t)return null;const f=[];for(const nm of['rev','fake','sweep','exh']){const r=t[nm];if(r.dir&&r.score>=DET_THR[nm])f.push({nm,dir:r.dir,score:r.score,tags:r.tags})}
  if(!f.length)return null;if(f.some(q=>q.dir!=f[0].dir))return{conflict:true,dir:0,f};return{dir:f[0].dir,strength:Math.max(...f.map(q=>q.score)),f}}
 function scalpTarget(sigm){return Math.max(SBC.scalpK*sigm*Math.sqrt(SBC.scalpWin)*1e4,SBC.scalpFloor)/1e4}
@@ -740,7 +741,7 @@ let DQT=0;
 function dQuick(){const S=SNAP;if(!S||!S.direct||Date.now()-DQT<400)return;DQT=Date.now();const now=Date.now(),b=now-WP.bt<5000?WP.b:null,c=now-WP.ct<8000?WP.c:null;if(b==null)return;
  const by=Object.assign({},S.price.by);by.binance=b;if(c!=null)by.coinbase=c;const sp=[by.binance,by.coinbase].filter(x=>x!=null).sort((x,y)=>x-y);
  S.price.by=by;S.price.consensus=sp.length==2?(sp[0]+sp[1])/2:sp[0];S.price.gapBps=sp.length>1?(sp[1]-sp[0])/S.price.consensus*1e4:null;
- if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,S.price.consensus);S.window.lo=Math.min(S.window.lo??1e18,S.price.consensus)}S.window.secLeft=(S.window.end-now)/1e3}
+ if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,by.binance);S.window.lo=Math.min(S.window.lo??1e18,by.binance)}S.window.secLeft=(S.window.end-now)/1e3}
 async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=performance.now(),slow=now-DCH.t>=5000,WH=10;
  const [tk,k15,k1]=await Promise.all([bj('/api/v3/ticker/price?symbol=BTCUSDT').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=3').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20').catch(e=>({err:e.message}))]);
  const ms=Math.round(performance.now()-t0);if(!Array.isArray(k15)||!Array.isArray(k1))throw new Error((k15&&k15.err)||(k1&&k1.err)||'no candles');
@@ -750,7 +751,7 @@ async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=perfor
  liqStart();
  const rows15=k15.map(kRow),rows1=k1.map(kRow),bar=rows15.find(r=>r[0]==w0),last1=rows1[rows1.length-1],pxB=Date.now()-WP.bt<5000&&WP.b?WP.b:tk&&tk.price?+tk.price:last1[4],cbp=Date.now()-WP.ct<8000&&WP.c?WP.c:DCH.cb&&DCH.cb.price?+DCH.cb.price:null,spot={binance:pxB};if(cbp&&(Date.now()-DCH.cbT<20000||Date.now()-WP.ct<8000))spot.coinbase=cbp;
  const vals=Object.values(spot).sort((a,b)=>a-b),cons=vals.length==2?(vals[0]+vals[1])/2:vals[0],gap=vals.length>1?(vals[1]-vals[0])/cons*1e4:null;
- const ref=bar?bar[1]:null,hi=bar?Math.max(bar[2],cons):null,lo=bar?Math.min(bar[3],cons):null,path=rows1.filter(r=>r[0]>=w0&&r[0]+6e4<=now).map(r=>[r[0]+6e4,r[4]]);
+ const ref=bar?bar[1]:null,hi=bar?Math.max(bar[2],pxB):null,lo=bar?Math.min(bar[3],pxB):null,path=rows1.filter(r=>r[0]>=w0&&r[0]+6e4<=now).map(r=>[r[0]+6e4,r[4]]);
  const cl1=rows1.filter(r=>r[0]+6e4<=now),s=(a,f)=>a.reduce((x,r)=>x+f(r),0),c5=cl1.slice(-5),c1=cl1.slice(-1);
  const flow={binance:{cvd1m:s(c1,r=>2*r[6]-r[5]),cvd5m:s(c5,r=>2*r[6]-r[5]),cvdWin:bar?2*bar[6]-bar[5]:null,volWin:bar?bar[5]:null,buyWin:bar?bar[6]:null,tradesWin:bar?bar[7]:null,vol1m:s(c1,r=>r[5]),vol5m:s(c5,r=>r[5]),trades1m:s(c1,r=>r[7]),buy1m:s(c1,r=>r[6]),sell1m:s(c1,r=>r[5]-r[6]),large1m:0,whaleBtc:WH}};
  if(Array.isArray(DCH.ag)){const a=DCH.ag.map(x=>({T:+x.T,q:+x.q,buy:!x.m})),r5=a.filter(x=>x.T>=now-3e5),w=r5.filter(x=>x.q>=WH),mx=r5.reduce((m,x)=>x.q>m.q?x:m,{q:0});
@@ -934,12 +935,16 @@ const bps=x=>(x>=0?'+':'−')+Math.abs(x).toFixed(1)+' bps',usd=x=>'$'+Math.abs(
 const nowS=()=>Date.now()+SOFF,fmtT=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
 const nz=id=>{const v=$(id).value;return v===''?null:+v};
 function snapFresh(){return !!(SNAP&&SNAP.ts&&Date.now()-SNAP._rx<8000)}
+let BAS=[],BASRX=0;
+function basTrack(){const S=SNAP;if(!S||!S.price||!S.price.by||S._rx===BASRX)return;BASRX=S._rx;const b=S.price.by.binance,c=S.price.by.coinbase;if(b==null||c==null)return;BAS.push((b-c)/((b+c)/2)*1e4);if(BAS.length>240)BAS.shift()}
+function basGap(){if(BAS.length<24)return null;const q=[...BAS].sort((a,b)=>a-b),med=q[q.length>>1];return{dev:Math.abs(BAS[BAS.length-1]-med),med}}
+function autoNeed(){let w=0,l=0;try{const T=sbTally(SBL);w=T.end.w;l=T.end.l}catch(_){}const n=w+l;if(n<30)return 60;const acc=w/n;return clamp(Math.round(60+(0.6-acc)*50),58,70)}
 function winState(){
  const live=snapFresh()&&SNAP.window&&SNAP.price&&SNAP.price.consensus,rep=D.length>2&&D[L].m&&D[L].m.length==15&&M.length;
  let mode=WSEL=='auto'?(live?'live':rep?'replay':'manual'):WSEL;if(mode=='live'&&!live)mode=rep?'replay':'manual';if(mode=='replay'&&!rep)mode='manual';
  const st={mode,notes:[]};let ref=null,px=null,sec=null,p0=null,sg=null,path=[],wstart=null;
  const t=nowS(),w0=Math.floor(t/9e5)*9e5;
- if(mode=='live'){const W=SNAP.window;ref=W.ref;px=SNAP.price.consensus;wstart=W.start;sec=(W.end-t)/1e3;path=(W.path||[]).map(q=>[(q[0]-W.start)/6e4,q[1]]);sg=SNAP.vol&&SNAP.vol.sigm;
+ if(mode=='live'){const W=SNAP.window;ref=W.ref;px=(SNAP.price.by&&SNAP.price.by.binance)||SNAP.price.consensus;st.pxSrc=(SNAP.price.by&&SNAP.price.by.binance)?'Binance spot (same venue as the price to beat)':'consensus';wstart=W.start;sec=(W.end-t)/1e3;path=(W.path||[]).map(q=>[(q[0]-W.start)/6e4,q[1]]);sg=SNAP.vol&&SNAP.vol.sigm;
   if(M.length&&D[LB].t+9e5==W.start){p0=M[0].cal[LB];st.p0src='your loaded data (bar before this window)'}else if(SNAP.model&&SNAP.model.p_up_15m!=null){p0=SNAP.model.p_up_15m;st.p0src='engine champion ('+(SNAP.model.version||'?')+')'}
   else st.notes.push('No model prior for this window: probability is distance/time/volatility only (load fresh 15m data ending at the previous bar, or run the engine).');}
  else if(mode=='replay'){const e=+$('wsl').value,m=D[L].m;ref=o[L];px=e==0?o[L]:m[e-1];sec=(15-e)*60;wstart=D[L].t;path=[[0,o[L]]].concat(m.slice(0,e).map((q,j)=>[j+1,q]));p0=M[0].cal[L-1];st.p0src='your 15m model, made at the previous close';sg=wsig(L)}
@@ -948,7 +953,7 @@ function winState(){
  if(sg==null&&WSV.length){sg=Math.sqrt(WSV[WSV.length-1])/Math.sqrt(15)}
  st.ref=ref;st.px=px;st.secLeft=sec;st.p0=p0;st.sigm=sg;st.path=path;st.wstart=wstart;
  /* source agreement widens the allowed reference noise */
- let basis=nz('wbasis')||0,gap=null;if(mode=='live'&&SNAP.price.gapBps!=null){gap=SNAP.price.gapBps;basis=Math.max(basis,gap/2)}
+ let basis=nz('wbasis')||0,gap=null;if(mode=='live'&&SNAP.price.gapBps!=null){const bg=basGap();if(bg){gap=bg.dev;st.basMed=bg.med;basis=Math.max(basis,gap/2)}else st.notes.push('Calibrating the normal Binance-vs-Coinbase price gap (USDT vs USD), about 2 minutes; the venue-disagreement check starts after that.')}
  st.basis=basis;st.gap=gap;return st}
 const sideTxt=s=>s>0?'UP':'DOWN';
 function ctxSignals(side){/* informational only: live derivatives/flow context that agrees (+) or disagrees (-) with the side */
@@ -960,11 +965,11 @@ function ctxSignals(side){/* informational only: live derivatives/flow context t
  if(S.ta&&S.ta.tv&&S.ta.tv['15m']&&S.ta.tv['15m'].rec!=null){const r=S.ta.tv['15m'].rec;if(r*sg>.3)pro.push('TradingView 15m technicals lean '+(sg>0?'buy':'sell')+' (unofficial feed)');else if(r*sg<-.3)con.push('TradingView 15m technicals lean '+(sg>0?'sell':'buy')+' (unofficial feed)')}
  return{pro,con}}
 function winDecision(ev,st){
- const need=(nz('wneed')||60)/100,em=(nz('wedge')||0)/100,pro=[],con=[],tau=ev.tau;
+ const need=(nz('wneed')||autoNeed())/100,em=(nz('wedge')||0)/100,pro=[],con=[],tau=ev.tau;
  if(st.px==null||st.ref==null||!isFinite(ev.P))return null;
  const G=endGate(ev,{secLeft:st.secLeft,need,basis:st.basis}),side=G.side,Ps=G.Ps,why=[...G.why],priceWhy=[];
  if(st.sigm==null)why.unshift('No volatility estimate yet');
- let edgeSide=null;if(ev.edge==null)priceWhy.push('No market price entered: probability alone cannot say whether the odds are worth it');
+ let edgeSide=null,unpriced=false;if(ev.edge==null)unpriced=true;
  else{edgeSide=side>0?ev.edge.up:ev.edge.dn;if(edgeSide<em)priceWhy.push(`Edge after fees is ${(edgeSide*100).toFixed(1)} points on ${sideTxt(side)}, below your ${(em*100).toFixed(1)}-point minimum`)}
  const es=eventState(nowS());if(es.pause)why.push(`High-impact event: ${es.pause.name}. Spreads and prices jump around releases, so calls pause from ${EV_CFG.before} min before to ${EV_CFG.after} min after`);
  if(st.mode=='live'){if(SNAP.stale)why.push('Live feed is stale');if(st.gap!=null&&st.gap>6)why.push(`Exchanges disagree by ${st.gap.toFixed(1)} bps: the reference price used to settle may differ from this feed`);
@@ -978,12 +983,12 @@ function winDecision(ev,st){
  const P={};P.validation=WR?clamp(.2+(WR.all.none.ll-WR.all.fit.ll>.01?.3:0)+(WR.skill>-.002?.2:0)+(WR.conf.lb!=null&&WR.conf.lb>.55?.3:0),0,1):(WPAR.fitted?.5:.35);
  P.sources=st.mode=='live'?clamp(1-(st.gap||0)/8,0,1)*(SNAP.stale?0:1):.4;P.prior=st.p0==null?.3:.8;P.noise=clamp(Math.abs(ev.dBps)/(3*Math.max(st.basis,.5)),0,1);P.context=.5+.5*(cx.pro.length-cx.con.length)/Math.max(1,cx.pro.length+cx.con.length);
  const WT={validation:.35,sources:.2,prior:.1,noise:.2,context:.15};let cs=0;for(const q in WT)cs+=WT[q]*P[q];cs=Math.round(100*cs);
- const hard=why.length>0,dir=hard?'WAIT':sideTxt(side),core=whyCore.length?'WAIT':sideTxt(side);const ic=intelCtx(side,st.px);pro.push(...ic.pro);con.push(...ic.con);
+ con.push(...(G.soft||[]));const hard=why.length>0,dir=hard?'WAIT':sideTxt(side),core=whyCore.length?'WAIT':sideTxt(side);const ic=intelCtx(side,st.px);pro.push(...ic.pro);con.push(...ic.con);
  /* SETUP GRADE: how good the whole opportunity is (needs a market price) */
  let grade='n/a',gs=null;if(edgeSide!=null){const tm=st.secLeft>=45&&st.secLeft<=780?1:st.secLeft>=15?.5:0,liq=st.mode=='live'&&SNAP.book&&SNAP.book.binance?clamp(1-(SNAP.book.binance.spreadBps||0)/4,0,1):.6;
   gs=Math.round(100*(.4*clamp(edgeSide/.10,0,1)+.25*clamp((Ps-.5)/.35,0,1)+.15*tm+.1*clamp(Math.abs(ev.dBps)/(2*Math.max(st.basis,.5)),0,1)+.1*liq));grade=gs>=85?'A+':gs>=72?'A':gs>=58?'B':gs>=45?'C':'F';if(hard&&RK.indexOf(grade)>1)grade='C'}
  const maxPay=Math.max(0,Ps-em-(nz('wfee')||0)/100);
- return{side,Ps,dir,core,whyCore,why,pro,con,al:ic.al,conf:{score:cs,label:cs>=70?'High':cs>=45?'Medium':'Low',P,WT},grade,gs,edgeSide,maxPay}}
+ return{unpriced,side,Ps,dir,core,whyCore,why,pro,con,al:ic.al,conf:{score:cs,label:cs>=70?'High':cs>=45?'Medium':'Low',P,WT},grade,gs,edgeSide,maxPay}}
 function drawWin(ev,st){const cv=$('wc');if(!cv)return;const r=devicePixelRatio||1,w=cv.clientWidth,hh=cv.clientHeight;cv.width=w*r;cv.height=hh*r;const g=cv.getContext('2d');g.scale(r,r);
  const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim()||'#888',X=m=>28+(w-52)*m/15,Y=p=>hh-18-(hh-30)*p,sg=st.sigm,sb=st.basis/1e4;
  g.clearRect(0,0,w,hh);g.font='10px system-ui';g.fillStyle=col('--mut');g.strokeStyle=col('--bd');g.lineWidth=1;
@@ -1005,7 +1010,7 @@ function renderWin(){const st=winState(),B=$('wout');if(!B)return;
  B.innerHTML=`<div class="g2" style="margin:2px 0 8px"><div class="h"><div class="k">Price to beat</div><div class="v">${usd(st.ref)}</div></div><div class="h"><div class="k">Current</div><div class="v ${above?'up':'dn'}">${usd(st.px)}</div><div class="k">${above?'▲':'▼'} ${usd(toBeat)} (${bps(ev.dBps)})</div></div>
  <div class="h"><div class="k">Time left</div><div class="v">${fmtT(st.secLeft)}</div><div class="k">1σ move left ≈ ${usd(ev.sdMove)}</div></div><div class="h"><div class="k">Distance in σ</div><div class="v">${ev.z>=0?'+':'−'}${Math.abs(ev.z).toFixed(2)}σ</div><div class="k">needs ${usd(Math.abs(ev.flip-st.px))} to ${st.px>ev.flip?'fall':'rise'} to flip</div></div></div>
  <div class="t4"><div class="h"><div class="k">Direction · what the model thinks</div><div class="v ${ev.P>=.5?'up':'dn'}">${ev.P>=.5?'▲ UP':'▼ DOWN'}</div><div class="s">P(finish above) ${pc(ev.P)} · below ${pc(1-ev.P)}</div></div>
- <div class="h"><div class="k">Trade call · worth acting on?</div><div class="v ${wc}">${dd.dir}</div><div class="s">${dd.dir=='WAIT'?dd.why.length+' blocking reason'+(dd.why.length==1?'':'s'):'passes every gate'}</div></div>
+ <div class="h"><div class="k">Trade call · worth acting on?</div><div class="v ${wc}">${dd.dir}</div><div class="s">${dd.dir=='WAIT'?dd.why.length+' blocking reason'+(dd.why.length==1?'':'s')+': '+dd.why[0]:dd.unpriced?'every gate passes; the market price is not checked yet (type it in to verify the edge)':'passes every gate'}</div></div>
  <div class="h"><div class="k">Confidence · is the number reliable?</div><div class="v">${cf.label} ${cf.score}</div><div class="s">${calTxt}</div></div>
  <div class="h"><div class="k">Setup grade · is the trade good?</div><div class="v ${gc(dd.grade)}">${dd.grade}${dd.gs!=null?' <span class="s">'+dd.gs+'/100</span>':''}</div><div class="s">${dd.grade=='n/a'?'needs the market price':'edge, odds, time, liquidity'}</div></div></div>
  <div class="pbar"><i style="width:${pc(ev.P)}"></i></div><div class="gl"><span class="up">UP ${pc(ev.P)}</span><span class="dn">DOWN ${pc(1-ev.P)}</span></div>
@@ -1014,7 +1019,7 @@ function renderWin(){const st=winState(),B=$('wout');if(!B)return;
  ${dd.why.length?`<div class="sub2"><b>Why WAIT</b>${li(dd.why)}</div>`:''}<div class="sub2"><b>Supporting</b>${li(dd.pro)}</div><div class="sub2"><b>Conflicting</b>${li(dd.con)}</div>
  <details><summary>How these four are defined</summary><div class="note"><b>Direction</b> = which side the model thinks is more likely to finish ahead, and by how much. It always shows a side, even when you should not trade.<br><b>Trade call</b> = UP/DOWN only if every gate passes (probability ≥ your minimum, edge over the market price ≥ your minimum after fees, enough time left, exchanges agree, spread sane, price clear of reference noise, the window model not contradicted on the lockbox); otherwise WAIT.<br><b>Confidence</b> = how much to trust the probability number itself: out-of-sample validation of the window model (${pc(cf.WT.validation,0)} weight), price noise vs distance, source agreement, availability of a 15m prior, and whether derivatives/flow context agrees. It does not measure how big the probability is.<br><b>Setup grade</b> = how favorable the entire trade is: edge over the price, probability, time left, reference noise and liquidity. A strong signal at a bad price gets a poor grade.<br>Confidence parts: ${Object.keys(cf.WT).map(q=>q+' '+pc(cf.P[q],0)).join(', ')}.${st.p0src?'<br>Prior used: '+st.p0src+'.':''}<br>Model: logit P = ${WPAR.a.toFixed(2)}·z + ${WPAR.b.toFixed(2)}·tilt + ${WPAR.c.toFixed(2)}, z = distance ÷ √(σ²·minutes left + noise²). Derivatives, order-book and TradingView context are shown as supporting/conflicting evidence and feed Confidence and Grade, but they are not in the probability, because this page has no history of them to validate a weight.</div></details>
  ${winVal()}`;
- B.querySelectorAll('details').forEach((d,i)=>{if(op[i]!==undefined)d.open=op[i]});drawWin(ev,st);LASTW={st,ev,dd};sbLive(st,ev,dd);renderWhy();if(st.mode=='live')renderSB()}
+ B.querySelectorAll('details').forEach((d,i)=>{if(op[i]!==undefined)d.open=op[i]});drawWin(ev,st);LASTW={st,ev,dd};sbLive(st,ev,dd);try{renderCalls()}catch(_){}renderWhy();if(st.mode=='live')renderSB()}
 function winVal(){const R=WR;if(!R&&WENGR){const L=WENGR.lockbox,A=L.all;return`<details open><summary>Window model validation (engine lockbox ${L.start.slice(0,10)} → ${L.end.slice(0,10)}, ${L.windows} windows)</summary><div class="note">Calibrator: <b>${WENGR.used?'fitted':'plain Brownian'}</b>. Brier coin-flip ${A.none.brier.toFixed(3)}, Brownian ${A.brownian.brier.toFixed(3)}, used ${A.used.brier.toFixed(3)}; accuracy ${pc(A.used.acc)}. Confident (≥60%) calls: ${L.confident.n}, hit ${L.confident.hit==null?'–':pc(L.confident.hit)}, pessimistic bound ${L.confident.wilson_lb==null?'–':pc(L.confident.wilson_lb)}. ${L.regimes.map(r=>r.regime+' Brier '+r.used.brier.toFixed(3)).join(' · ')}.</div></details>`}if(!R)return`<details><summary>Window model validation</summary><div class="note">${D.some(x=>x.m)?'Not enough windows yet (need ≥ 300 in both the calibration and lockbox slices).':'Not validated here: this data has no 1-minute candles. Load a 1m CSV that covers the same range as your 15m file, use "Load live history" with the local server, or load the engine report.json.'} Until then the window probability is plain volatility math. No historical market prices exist here, so profit against market odds is not backtested; only the probability quality is.</div></details>`;
  const f3=x=>x.toFixed(3);return`<details open><summary>Window model validation (untouched lockbox: ${R.n} windows × 7 checkpoints)</summary><div class="sc"><table><tr><th>Min left</th><th>Brier: 50% / Brownian / used</th><th>Accuracy</th></tr>${R.rows.map(q=>`<tr><td>${q.tau}</td><td>${f3(q.none.brier)} / ${f3(q.brown.brier)} / <b>${f3(q.fit.brier)}</b></td><td>${pc(q.fit.acc)}</td></tr>`).join('')}</table></div>
  <div class="note">Lower Brier is better (0.250 = coin flip). Calibrator in use: <b>${WPAR.fitted?'fitted':'plain Brownian'}</b>; the fitted version is only used if it beats Brownian on the gate slice (${R.gate.n} windows: ${f3(R.gate.fit)} vs ${f3(R.gate.brown)} log-loss). Lockbox log-loss skill vs Brownian: ${R.skill>=0?'+':''}${f3(R.skill)}; prior tilt gain: ${R.tiltGain>=0?'+':''}${f3(R.tiltGain)}.<br>Confident calls (≥60%): ${R.conf.n} samples, hit ${R.conf.hit==null?'–':pc(R.conf.hit)}, pessimistic bound ${R.conf.lb==null?'–':pc(R.conf.lb)} (checkpoints within a window are correlated, so the sample size is halved).<br>Calibration: ${R.rel.map(q=>q.n?`said ${pc(q.said,0)} → right ${pc(q.hit,0)} (${q.n})`:'').filter(Boolean).join(' · ')}</div></details>`}
@@ -1058,7 +1063,7 @@ function connect(u){SBASE=u.replace(/\/$/,'');lsSet('btc15_url',SBASE);clearInte
 /* live forming bar: appended to the closed bars so the horizon models, regime, flow and charts follow the market continuously */
 function overlay(force){if(BUSY||!DBASE||!M.length||!snapFresh()||SNAP.file||!SNAP.window||!SNAP.price||!SNAP.price.consensus)return;
  if(!force&&Date.now()-OVT<5000)return;const W=SNAP.window,last=DBASE[DBASE.length-1];if(last.t+9e5!==W.start||W.ref==null)return;
- const t0=performance.now(),px=SNAP.price.consensus,fl=(SNAP.flow||{}).binance,el=Math.max(120,(nowS()-W.start)/1e3),sc=900/el;
+ const t0=performance.now(),px=(SNAP.price.by&&SNAP.price.by.binance)||SNAP.price.consensus,fl=(SNAP.flow||{}).binance,el=Math.max(120,(nowS()-W.start)/1e3),sc=900/el;
  const hi=Math.max(W.hi??-1e18,W.ref,px),lo=Math.min(W.lo??1e18,W.ref,px);
  let v=null,bv=null;if(fl&&fl.volWin!=null){v=fl.volWin*sc;bv=fl.buyWin*sc}else{const q=DBASE[DBASE.length-1];v=q.v;bv=q.bv}
  const fb={t:W.start,o:W.ref,h:hi,l:lo,c:px,v:v,bv:SRC=='exec'?bv:null,n:fl&&fl.tradesWin!=null?fl.tradesWin:null,m:null,forming:true};
@@ -1068,10 +1073,11 @@ function overlay(force){if(BUSY||!DBASE||!M.length||!snapFresh()||SNAP.file||!SN
 function livePill(){const B=$('livepill');if(!B)return;const ob=$('offbanner');if(ob){const up=snapFresh()&&!SNAP.file;ob.style.display=up&&!SNAP.direct?'none':'block';if(SBX&&!up){ob.innerHTML='<b>This claude.ai preview cannot fetch live prices</b> (it blocks outside requests), so what you see is built-in demo data. Open this same page as a normal web page in your phone browser (Chrome or Safari) and it will connect to Binance and Coinbase by itself.';return}if(up&&SNAP.direct)ob.innerHTML='<b>Direct mode</b>: your browser is fetching Binance and Coinbase itself (price, candles, volume, order book, trades). Futures data (Binance futures, Bybit, OKX: open interest, funding, order books) and the liquidation stream are included when those exchanges allow your connection; CoinGlass and TradingView are not available here. It only runs while this tab stays open. For the full feed run <code>btc_live.py</code> on a computer.';else if(!up)ob.innerHTML=(SBASE==null?'':'<b>Not connected to a live data server, so nothing can update.</b> ')+'To make this dashboard run on its own: start <code>python btc_live.py</code> on your computer, then open <b>http://localhost:8765</b> in your browser (not a downloaded or claude.ai copy). It connects automatically and updates every few seconds.'+(SERR?'<div class="k" style="margin-top:4px">'+SERR+'</div>':'')}const ok=snapFresh()&&!SNAP.file&&!SNAP.stale,live=ok&&DBASE&&OVN>0&&Date.now()-OVT<15000;
  B.className='pill '+(live&&!TRUN?'on':ok?'warm':'off');B.innerHTML=TRUN&&ok?`<i></i>LIVE feed · running the learning test (charts pause ~40 s)`:live?`<i></i>LIVE · updated ${new Date(OVT).toLocaleTimeString([],{hour12:false})}`:ok?`<i></i>${HISTSRC?'LIVE feed · waiting for the forming bar':'Feed connected · loading history…'}`:`<i></i>${SBASE==null?'Not connected':'Reconnecting to '+(SBASE||'server')+'…'}`;
  B.title=live?`forming 15m bar refreshed every ~5s (last refresh took ${OVMS.toFixed(0)} ms, ${OVN} refreshes)`:(SERR||'')}
-function tick(){livePill();try{renderRec()}catch(_){}if(!M.length)return;maybeHist();overlay();renderWin();renderIntel();if(window.__srcSig!==(SNAP&&SNAP._rx))renderSrcSafe()}
+function tick(){livePill();basTrack();try{renderRec()}catch(_){}if(!M.length)return;maybeHist();overlay();renderWin();renderIntel();if(window.__srcSig!==(SNAP&&SNAP._rx))renderSrcSafe()}
 function renderSrcSafe(){const a=document.activeElement;if(a&&(a.id=='surl'))return;window.__srcSig=SNAP&&SNAP._rx;renderSrc()}
-function maybeHist(){if(BUSY||SBASE==null||!snapFresh()||SNAP.file||!SNAP.window||Date.now()-LASTHIST<45000)return;const need=!HISTSRC||(D[LB].t+9e5<SNAP.window.start&&nowS()>SNAP.window.start+6000);
- if(need){LASTHIST=Date.now();loadHist(true)}}
+let HSTALE=0;
+function maybeHist(){if(BUSY||SBASE==null||!snapFresh()||SNAP.file||!SNAP.window||Date.now()-LASTHIST<Math.min(300000,45000*Math.pow(2,HSTALE)))return;const need=!HISTSRC||(D[LB].t+9e5<SNAP.window.start&&nowS()>SNAP.window.start+6000);
+ if(need){LASTHIST=Date.now();HSTALE=Math.min(3,HSTALE+1);loadHist(true).then(()=>{try{if(D.length&&DBASE&&DBASE[DBASE.length-1].t+9e5>=SNAP.window.start)HSTALE=0}catch(_){}})}else HSTALE=0}
 setInterval(()=>{if(M.length&&!BUSY&&winState().mode!='replay')renderWin()},1000);
 ['wm','wref','wpx','wsec','wmk','wfee','wneed','wedge','wsl'].forEach(i=>{const e=$(i);if(e){e.oninput=()=>{if(i=='wm')WSEL=e.value;renderWin()}}});
 $('wbasis').onchange=()=>{WBASIS=+$('wbasis').value||0;if(M.length){winBuild(WBASIS);renderWin()}};
@@ -1194,4 +1200,27 @@ function renderHist(){const B=$('hist');if(!B||!M.length)return;const tabs=[['li
  else if(HTAB=='replay'){const r=SBR?SBR.list.slice(-30).reverse():[];h+=r.length?`<div class="note">Replay of the untouched lockbox with the current rules (not live, not a promise).</div><div class="sc"><table><tr><th>Window</th><th>Ending call</th><th>Scalp</th><th>Ended</th></tr>${r.map(q=>`<tr><td>${dtm(q.t)}</td><td class="${q.end=='win'?'up':q.end=='loss'?'dn':'nu'}">${q.endSide?(q.endSide>0?'▲':'▼')+' @'+q.endE+'m '+(q.end=='win'?'✓':q.end=='loss'?'✗':q.end):q.end}</td><td class="${q.scalp=='win'?'up':q.scalp=='loss'?'dn':'nu'}">${q.scalpDir?(q.scalpDir>0?'▲ ':'▼ ')+q.scalp:q.scalp}</td><td>${q.fin>0?'UP':'DOWN'}</td></tr>`).join('')}</table></div>`:'<div class="note">Needs 1-minute paths (load the live history or a 1m CSV).</div>'}
  else{const k=sel,rows=(LOG[k]||[]).filter(q=>q.seg=='te'&&q.call),hit=rows.length?rows.filter(q=>q.ok).length/rows.length:null;h+=`<div class="note">${NM[k]} horizon calls the AI would have made on the untouched lockbox (select another horizon above): ${rows.length} calls, right ${hit==null?'–':pc(hit,0)}. Replayed, not live.</div>${rows.length?`<div class="sc"><table><tr><th>Bar</th><th>Call</th><th>Grade</th><th>Result</th></tr>${rows.slice(-25).reverse().map(q=>`<tr><td>${dtm(D[q.i].t)}</td><td class="${q.s>0?'up':'dn'}">${q.s>0?'▲ UP':'▼ DOWN'}</td><td>${q.g}</td><td class="${q.ok?'up':'dn'}">${q.ok?'✓':'✗'}</td></tr>`).join('')}</table></div>`:''}`}
  B.innerHTML=h;B.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{HTAB=b.dataset.t;renderHist()});const c=$('sbclr');if(c)c.onclick=()=>{SBL=[];sbSave();SBW={ws:null};renderSB();renderHist()}}
+
+/* ===== the two live calls, front and centre ===== */
+function renderCalls(){const B=$('calls');if(!B)return;const W=LASTW;if(!W||!W.dd||W.st.mode!='live'){B.innerHTML=`<div class="k">LIVE CALLS</div><div class="note">The ending call and the scalp call appear here once a live feed is running and the 15-minute window is being tracked${W&&W.st.mode!='live'?' (right now the page is in '+W.st.mode+' mode, not live)':''}.</div>`;return}
+ const{st,dd}=W,T=sbTally(SBL),sl=st.secLeft,early=sl>=SBC.early*60,tag=s=>s>0?'UP':'DOWN',cl=s=>s=='UP'?'up':s=='DOWN'?'dn':'nu',mm=x=>fmtT(x);
+ /* ending call */
+ let eh,ec='nu',es;const E=SBW.end;
+ if(E){eh=tag(E.side);ec=cl(eh);es=`Called with ${mm(E.secLeft)} left at ${pc(E.p,0)}: ${E.status=='open'?'<b>counts</b> (early enough). Result when the window closes.':E.status}`}
+ else if(SBW.late){eh='WAIT';es='Too late: a call this window would not count as early (under '+SBC.early+' min left). Next window.'}
+ else if(dd.core!='WAIT'){eh=dd.core;ec=cl(eh);es=early?`Passes the gates now with ${mm(sl)} left: this would be recorded as the window's early call.`:`Passes the gates, but only ${mm(sl)} left: too late to count as early.`}
+ else{eh='WAIT';es=(dd.whyCore[0]||'Evidence is not strong enough')+(dd.whyCore.length>1?` (+${dd.whyCore.length-1} more)`:'')}
+ /* scalp call */
+ let sh,sc='nu',ss;const S=SBW.scalp,e=15-sl/60;
+ if(S){sh=tag(S.side);sc=cl(sh);ss=S.status=='open'?`Open since ${mm(S.secLeft)} left: wins at +${(S.tgt*1e4).toFixed(1)} bps before −${(S.tgt*1e4).toFixed(1)} bps, within ${SBC.scalpWin} min. Setup: ${S.why}`:`${S.status} (${S.why})`}
+ else{const b=sl>=SBC.scalpMin*60?scalpBias(detAt(LB)):null;
+  if(b&&b.dir){sh=tag(b.dir);sc=cl(sh);ss=`Setup forming: ${b.f.map(q=>q.nm).join(' + ')}. It is recorded once a minute has elapsed and price has not already run away.`}
+  else if(b&&b.conflict){sh='WAIT';ss='Detectors disagree (reversal vs fakeout/sweep), so no scalp call.'}
+  else{sh='WAIT';ss=sl<SBC.scalpMin*60?'Under '+SBC.scalpMin+' min left: scalps are not started this late.':'No reversal, fakeout, sweep or exhaustion setup right now.'}}
+ const wl=(o)=>o.w+o.l?`${o.w}W–${o.l}L · ${pc(o.w/(o.w+o.l),0)}`:'no decided calls yet';
+ const box=(t,sub,v,c,s,rec)=>`<div class="h" style="text-align:left;flex:1;min-width:150px"><div class="k">${t}</div><div class="k">${sub}</div><div class="v ${c}" style="font-size:30px">${v}</div><div class="s k">${s}</div><div class="k" style="margin-top:4px">Record: ${rec}</div></div>`;
+ const an=autoNeed();
+ B.innerHTML=`<div class="k">LIVE CALLS · this 15-minute window · ${mm(sl)} left</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">`+
+  box('ENDING CALL','how this window finishes (long term)',eh,ec,es,wl(T.end))+box('SCALP CALL','quick move in the next '+SBC.scalpWin+' min (short term)',sh,sc,ss,wl(T.scalp))+`</div>`+
+  `<div class="note">Trade-call minimum probability: ${nz('wneed')||an}%${nz('wneed')?' (yours)':an!=60?' (auto-raised/lowered from your recent record)':' (auto: starts at 60% and adapts after 30 decided calls)'}. Price compared on ${st.pxSrc||'consensus'}.</div>`}
 </script></body></html>
