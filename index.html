@@ -189,7 +189,7 @@ function mlp(X,Y,Xv,Yv,sd){const r=rng(sd),d=X[0].length,H=10;
 function platt(p,y){let a=1,b=0;const z=p.map(lg);for(let it=0;it<300;it++){let ga=0,gb=0;z.forEach((t,i)=>{const q=sigm(a*t+b)-y[i];ga+=q*t;gb+=q});a-=2*ga/z.length;b-=2*gb/z.length}return x=>sigm(a*lg(x)+b)}
 async function train(prog,opt){const O=opt||{},n=O.n||D.length,MM=[],SP=O.sp||[.5,.65,.8],FMk=j=>!O.fm||O.fm[j];
  for(let k=0;k<5;k++){prog&&prog(k);await new Promise(r=>setTimeout(r,15));const H=HZ[k];
-  const idx=[];for(let i=WU;i<n-H;i++)idx.push(i);const m=idx.length,a=Math.floor(m*SP[0]),b=Math.floor(m*SP[1]),g=Math.floor(m*SP[2]);
+  const idx=[];for(let i=Math.max(WU,O.from||0);i<n-H;i++)idx.push(i);const m=idx.length,a=Math.floor(m*SP[0]),b=Math.floor(m*SP[1]),g=Math.floor(m*SP[2]);
   const tr=idx.slice(0,a),va=idx.slice(a+H,b),ga=idx.slice(b+H,g),te=idx.slice(g+H),lab=i=>typeof LABF==='function'?LABF(i,H):c[i+H]>c[i]?1:0,raw=i=>NAMES.map((q,j)=>FMk(j)?CX[i][q]:0);
   const mu=Array(NF).fill(0),sd=Array(NF).fill(0);tr.forEach(i=>raw(i).forEach((x,j)=>mu[j]+=x/tr.length));
   tr.forEach(i=>raw(i).forEach((x,j)=>sd[j]+=(x-mu[j])**2/tr.length));sd.forEach((x,j)=>sd[j]=Math.sqrt(x)||1);
@@ -615,36 +615,48 @@ function intelCtx(side,px){const pro=[],con=[],al=[],t=detAt(LB,px);if(!t)return
    Nothing here makes a coin-flip market predictable: it measures honestly whether anything is learnable. */
 const TMK='btc15_test_v1',TMON='btc15_testmode',FMB=NAMES.map(q=>!CNAMES.includes(q));
 let TESTMODE=(lsGet(TMON)??'1')!=='0',TR=null,TRUN=false,TPROG='',CURCFG='candles',EVLOG=[],TJ=[],TAUTO=false,TNF=288;
-const TCFG=[{id:'base',label:'Core features',fm:FMB,sp:null},{id:'candles',label:'+ candlestick patterns',fm:null,sp:null},{id:'evolved',label:'+ candles, recent-heavy split, mistake & recency weights',fm:null,sp:[.7,.8,.9],w:1}];
+const TCFG=[{id:'base',label:'Core features',fm:FMB,sp:null},{id:'candles',label:'+ candlestick patterns',fm:null,sp:null},{id:'recent',label:'+ candles, trained only on the last ~20 days (fast adaptation)',fm:null,sp:[.7,.8,.9],from:'recent',w:1},
+ {id:'evolved',label:'+ candles, trained on the most recent data, mistake & recency weights',fm:null,sp:[.82,.9,.95],w:1}];
 const tsleep=ms=>new Promise(r=>setTimeout(r,ms)),tpc=(x,d=1)=>x==null||!isFinite(x)?'–':(x*100).toFixed(d)+'%';
 const tBars=()=>D.length-(D.length&&D[D.length-1].forming?1:0);
 function tWil(k,n){if(!n)return[0,1];const z=1.96,p=k/n,d=1+z*z/n,c0=(p+z*z/(2*n))/d,w=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;return[c0-w,c0+w]}
-function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1};if(cf.w){const rt=WU+(n-WU)*.42;o.trw=(i,k)=>1+(i>rt?1:0)+(mis&&mis.has(k+'|'+D[i].t)?1:0)}return o}
+function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1};if(cf.from)o.from=Math.max(WU,n-2000);if(cf.w){const rt=cf.from?o.from+(n-o.from)*.75*.65:WU+(n-WU)*.82*.65;o.trw=(i,k)=>1+(i>rt?1:0)+(mis&&mis.has(k+'|'+D[i].t)?1:0)}return o}
 /* held-out selection slice: the last 10% of rows, unseen by the fit of every configuration */
-function selScore(MS,n){let s=0,N=0,acc=0;const per=[];MS.forEach((m,k)=>{const H=m.H,mm=n-H-WU,g=Math.floor(mm*.9);let l=0,q=0,a=0;for(let i=WU+g+H;i<n-H;i++){const p=clamp(m.cal[i],.001,.999),y=c[i+H]>c[i];l-=y?Math.log(p):Math.log(1-p);q++;if((p>.5)==y)a++}per.push(q?l/q:null);if(q){s+=l/q;N++;acc+=a/q}});return{ll:N?s/N:9,acc:N?acc/N:0,per}}
-async function evolve(n,mis,champ,say){const R=[];for(const cf of TCFG){say&&say(cf);await tsleep(10);const MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}
+function selScore(MS,n){let s=0,N=0,acc=0;const per=[];MS.forEach((m,k)=>{const H=m.H,mm=n-H-WU,g=Math.floor(mm*.95);let l=0,q=0,a=0;for(let i=WU+g+H;i<n-H;i++){const p=clamp(m.cal[i],.001,.999),y=c[i+H]>c[i];l-=y?Math.log(p):Math.log(1-p);q++;if((p>.5)==y)a++}per.push(q?l/q:null);if(q){s+=l/q;N++;acc+=a/q}});return{ll:N?s/N:9,acc:N?acc/N:0,per}}
+async function evolve(n,mis,champ,say){const R=[];for(const cf of TCFG){say&&say(cf);await tsleep(10);let MS;try{MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}catch(e){console.error('candidate '+cf.id+' failed: '+e.message)}}
+ if(!R.length)throw new Error('no candidate trained')
  let best=R.reduce((a,b)=>b.sc.ll<a.sc.ll?b:a);const ch=R.find(r=>r.c.id==champ);if(ch&&ch!==best&&ch.sc.ll-best.sc.ll<.001)best=ch;best.MS.forEach(m=>m.selTouched=true);return{best,R}}
 function tMis(rows,th){const s=new Set();rows.forEach(e=>{if(e.y==null)return;const p=e.p!=null?e.p:e.pe,ps=Math.max(p,1-p);if(ps>=th&&(p>.5)!=!!e.y)s.add(e.k+'|'+(e.t!=null?e.t:D[e.i].t))});return s}
 /* used by start(): evolve when test mode is on, plain training otherwise */
 async function trainAuto(prog){if(!TESTMODE){CURCFG='candles';return train(prog)}
- const n=D.length,th=Math.max(.55,+($('th')&&$('th').value||.55)),mis=tMis(TJ.concat(TR?TR.recs.map(e=>({...e,p:e.pe})):[]),th);let j=0;
- const ev=await evolve(n,mis,CURCFG,cf=>{$('st').textContent='Evolving: training candidate '+(++j)+'/3 ('+cf.id+')…'});M=ev.best.MS;CURCFG=ev.best.c.id;
+ try{return await trainEvolve()}catch(e){console.error('evolution failed, plain training instead: '+e.message);CURCFG='candles';return train(prog)}}
+async function trainEvolve(){const n=D.length,th=Math.max(.55,+($('th')&&$('th').value||.55)),mis=tMis(TJ.concat(TR?TR.recs.map(e=>({...e,p:e.pe})):[]),th);let j=0;
+ const ev=await evolve(n,mis,CURCFG,cf=>{$('st').textContent='Evolving: training candidate '+(++j)+'/'+TCFG.length+' ('+cf.id+')…'});M=ev.best.MS;CURCFG=ev.best.c.id;
  EVLOG.push({t:Date.now(),bars:n,champ:CURCFG,mis:mis.size,sc:ev.R.map(r=>({id:r.c.id,ll:r.sc.ll,acc:r.sc.acc}))});if(EVLOG.length>30)EVLOG.shift()}
+/* ONLINE RECALIBRATION: a small, fast-learning layer on top of the retrained models. It fits p' = sigmoid(a*logit(p)+b) on the most recent RESOLVED
+   forward predictions (ridge-pulled toward a=1,b=0), so if the market regime flips and the model starts being systematically wrong, the slope shrinks or turns negative. */
+const RC={};
+function fitOR(rows,W=200,lam=4,lamb=10){const r=rows.slice(-W);if(r.length<60)return{a:1,b:0,n:r.length};const z=r.map(e=>lg(clamp(e.pr,.001,.999))),y=r.map(e=>e.y);let a=1,b=0;
+ for(let it=0;it<25;it++){let ga=lam*(a-1),gb=lamb*b,haa=lam,hab=0,hbb=lamb;for(let i=0;i<z.length;i++){const p=sigm(a*z[i]+b),w=p*(1-p),e=p-y[i];ga+=e*z[i];gb+=e;haa+=w*z[i]*z[i];hab+=w*z[i];hbb+=w}
+  const det=haa*hbb-hab*hab||1e-9;a-=(hbb*ga-hab*gb)/det;b-=(haa*gb-hab*ga)/det;a=clamp(a,-3,3);b=clamp(b,-1.5,1.5)}return{a,b,n:z.length}}
+const adjWith=(q,p)=>q&&q.n>=60?sigm(q.a*lg(clamp(p,.001,.999))+q.b):p,adjP=(k,p)=>adjWith(RC[k],p);
+function refreshRC(){const J=tjLoad().filter(e=>e.y!=null);for(let k=0;k<5;k++){const rows=[];if(TR)TR.recs.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr,y:e.y,t:e.t}));J.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr!=null?e.pr:e.p,y:e.y,t:e.t}));rows.sort((x,y)=>x.t-y.t);RC[k]=fitOR(rows)}}
 function tjLoad(){try{return JSON.parse(localStorage.getItem(TMK)||'[]')}catch(_){return[]}}function tjSave(){try{localStorage.setItem(TMK,JSON.stringify(TJ.slice(-6000)))}catch(_){}}
 function testLive(){TJ=tjLoad();const idx=new Map(D.map((x,i)=>[x.t,i])),n=D.length;
  TJ.forEach(e=>{if(e.y==null){const j=idx.get(e.t);if(j!==undefined&&j+e.H<n)e.y=c[j+e.H]>c[j]?1:0}});
  const live=typeof HISTSRC!='undefined'&&HISTSRC&&snapFresh()&&!SNAP.file&&D[L].t>1e11&&!D[L].forming&&Date.now()+SOFF-(D[L].t+9e5)<150000&&Date.now()+SOFF>=D[L].t+9e5;
- if(TESTMODE&&live)M.forEach((m,k)=>{if(m.cal[L]!=null&&!TJ.some(e=>e.t==D[L].t&&e.k==k)){let g=null,d=null;try{const S=signal(k,Math.max(.55,+$('th').value||.55));g=S.letter;d=S.dir}catch(_){}TJ.push({t:D[L].t,k,H:m.H,p:+m.cal[L].toFixed(4),px:c[L],cfg:CURCFG,g,d,y:null})}});tjSave()}
+ if(TESTMODE&&live)M.forEach((m,k)=>{if(m.cal[L]!=null&&!TJ.some(e=>e.t==D[L].t&&e.k==k)){let g=null,d=null;try{const S=signal(k,Math.max(.55,+$('th').value||.55));g=S.letter;d=S.dir}catch(_){}TJ.push({t:D[L].t,k,H:m.H,p:+adjP(k,m.cal[L]).toFixed(4),pr:+m.cal[L].toFixed(4),px:c[L],cfg:CURCFG,g,d,y:null})}});tjSave();refreshRC()}
 async function testRun(nF){nF=nF||TNF;if(BUSY||TRUN||!M.length)return;const N=tBars();if(N<WU+nF+1500){TPROG='Need at least '+(WU+nF+1500)+' bars (have '+N+').';renderTest();return}
- TRUN=true;BUSY=true;const saved=M,th=Math.max(.55,+($('th').value||.55)),every=Math.max(24,Math.round(nF/6)),n0=N-nF,recs=[],evl=[];let t0=Date.now();
+ TRUN=true;BUSY=true;const orl={},saved=M,th=Math.max(.55,+($('th').value||.55)),every=Math.max(24,Math.round(nF/6)),n0=N-nF,recs=[],evl=[];let t0=Date.now();
  try{TPROG='Training the frozen baseline (never updated)…';renderTest();await tsleep(20);const FR=await train(null,cfgOpts(TCFG[0],n0,null));
   let champ='base',ev=await evolve(n0,null,champ,cf=>{TPROG='Initial evolution: '+cf.id+'…';renderTest()});let EV=ev.best.MS;champ=ev.best.c.id;evl.push({i:n0,champ,mis:0,sc:ev.R.map(r=>({id:r.c.id,ll:r.sc.ll,acc:r.sc.acc}))});
   for(let i=n0;i<N;i++){
    if(i>n0&&(i-n0)%every==0){const mis=tMis(recs.filter(e=>e.i+e.H<=i),th);ev=await evolve(i+1,mis,champ,cf=>{TPROG='Learning at bar '+(i-n0)+'/'+nF+': candidate '+cf.id+'…';renderTest()});EV=ev.best.MS;champ=ev.best.c.id;evl.push({i,champ,mis:mis.size,sc:ev.R.map(r=>({id:r.c.id,ll:r.sc.ll,acc:r.sc.acc}))})}
    const raw=NAMES.map(q=>CX[i][q]);
-   for(let k=0;k<5;k++){const H=HZ[k];if(i+H>=N)continue;recs.push({i,k,H,t:D[i].t,pe:EV[k].fx(raw).cal,pf:FR[k].fx(raw).cal,y:c[i+H]>c[i]?1:0,cfg:champ})}
+   if((i-n0)%6==0)for(let k=0;k<5;k++)orl[k]=fitOR(recs.filter(e=>e.k==k&&e.i+e.H<=i).map(e=>({pr:e.pr,y:e.y})));
+   for(let k=0;k<5;k++){const H=HZ[k];if(i+H>=N)continue;const pr=EV[k].fx(raw).cal;recs.push({i,k,H,t:D[i].t,pr,pe:adjWith(orl[k],pr),pf:FR[k].fx(raw).cal,y:c[i+H]>c[i]?1:0,cfg:champ})}
    if((i-n0)%12==0){TPROG='Walking forward: bar '+(i-n0+1)+'/'+nF+'…';renderTest();await tsleep(0)}}
-  TR={recs,n0,N,nF,every,th,evl,secs:(Date.now()-t0)/1e3,tEnd:D[N-1].t,src:SRC};TPROG=''}
+  TR={recs,n0,N,nF,every,th,evl,secs:(Date.now()-t0)/1e3,tEnd:D[N-1].t,src:SRC};refreshRC();TPROG=''}
  catch(e){TPROG='Test failed: '+e.message}
  M=saved;BUSY=false;TRUN=false;renderTest()}
 function tStats(rows,key,th){const n=rows.length;let hit=0,bs=0,ll=0,cn=0,ch=0;for(const e of rows){const p=clamp(e[key],.001,.999),ok=(p>.5)==!!e.y;if(ok)hit++;bs+=(p-e.y)**2;ll-=e.y?Math.log(p):Math.log(1-p);if(Math.max(p,1-p)>=th){cn++;if(ok)ch++}}
@@ -681,7 +693,7 @@ function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max
   h+=`</table></div>`;const r0=rows(0);if(r0.length>40)h+=`<div class="k" style="margin-top:8px">15m rolling accuracy (last 48 calls): <span style="color:var(--up)">evolving</span> vs <span style="color:var(--mut)">frozen</span> · dashed = 50%</div>${tSpark(tRoll(r0,'pe'),tRoll(r0,'pf'))}`;
   const e0=tStats(r0,'pe',th),any=[0,1,2,3,4].some(k=>{const q=tStats(rows(k),'pe',th);return q.n&&q.ci[0]>.5});
   h+=`<div class="note">${any?'At least one horizon is above 50% with its whole 95% interval: evidence of a real edge in this window, but only this window.':'No horizon is statistically above a coin flip in this window'+(TR.src=='sim'?'.':'. Accuracy within a few points of 50% on a few hundred bars is noise, not skill.')} Log-loss below .693 and Brier below .25 are what matter; high accuracy on a handful of confident calls does not. Overlapping horizons (1h and longer) share outcomes, so their intervals are optimistic.${TR.src=='sim'?' The simulator has a slowly changing built-in drift, so long horizons can be learnable here; that says nothing about the real market.':''}</div>`;
-  const ev=TR.evl;h+=`<details data-id="tmev"><summary>Evolution log · ${ev.length} retrains</summary><div class="sc"><table class="tbl"><tr><th>At bar</th><th>Champion</th><th>Mistakes re-weighted</th><th>Held-out log-loss (base / candles / evolved)</th></tr>${ev.map(x=>`<tr><td>${x.i-TR.n0}</td><td>${x.champ}</td><td>${x.mis}</td><td>${x.sc.map(s=>s.ll.toFixed(4)).join(' / ')}</td></tr>`).join('')}</table></div></details>`;
+  const ev=TR.evl;h+=`<details data-id="tmev"><summary>Evolution log · ${ev.length} retrains</summary><div class="sc"><table class="tbl"><tr><th>At bar</th><th>Champion</th><th>Mistakes re-weighted</th><th>Held-out log-loss (base / candles / recent / evolved)</th></tr>${ev.map(x=>`<tr><td>${x.i-TR.n0}</td><td>${x.champ}</td><td>${x.mis}</td><td>${x.sc.map(s=>s.ll.toFixed(4)).join(' / ')}</td></tr>`).join('')}</table></div></details>`;
   const bad=TR.recs.filter(e=>e.k<=1&&Math.max(e.pe,1-e.pe)>=th&&(e.pe>.5)!=!!e.y).sort((a,b)=>Math.abs(b.pe-.5)-Math.abs(a.pe-.5)).slice(0,8);
   if(bad.length)h+=`<details data-id="tmbad"><summary>Biggest confident mistakes (15m/30m) · they get extra weight at the next retrain</summary><div class="sc"><table class="tbl"><tr><th>Bar</th><th>Horizon</th><th>Said</th><th>Happened</th></tr>${bad.map(e=>`<tr><td>${new Date(e.t).toLocaleString([],{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})}</td><td>${names[e.k]}</td><td>${e.pe>.5?'UP':'DOWN'} ${tpc(Math.max(e.pe,1-e.pe),0)}</td><td>${e.y?'UP':'DOWN'}</td></tr>`).join('')}</table></div></details>`}
  else if(!TPROG)h+=`<div class="note">No fast-forward test run yet${TESTMODE&&typeof HISTSRC!='undefined'&&HISTSRC?' (starts automatically once live history is loaded)':''}. It trains on bars up to a cut-off, then walks forward one bar at a time over bars it has never seen.</div>`;
@@ -694,6 +706,8 @@ function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max
   h+=`</table></div>`;const last=res.filter(e=>e.k==0).slice(-8).reverse();if(last.length)h+=`<div class="k" style="margin-top:6px">Latest scored 15m calls: ${last.map(e=>{const ok=(e.p>.5)==!!e.y;return`<span class="${ok?'up':'dn'}" title="${new Date(e.t).toLocaleTimeString()} said ${tpc(e.p,0)} up, ${e.y?'rose':'fell'}">${ok?'✓':'✗'}</span>`}).join(' ')}</div>`}
  /* candle pattern stats */
  if(M.length&&CX.length){const ps=patStats();h+=`<details data-id="tmpat"><summary>Candlestick patterns in the loaded history · what happened to the next 15m bar</summary><div class="sc"><table class="tbl"><tr><th>Pattern</th><th>Seen</th><th>Next bar up (95% CI)</th><th>Now</th></tr>${ps.map(p=>`<tr><td>${p.nm}</td><td>${p.n}</td><td class="${p.n&&p.ci[0]>.5?'up':p.n&&p.ci[1]<.5?'dn':''}">${p.n?tpc(p.u/p.n)+' <span class="k">('+tpc(p.ci[0],0)+'–'+tpc(p.ci[1],0)+')</span>':'–'}</td><td>${p.now?'● on last closed bar':''}</td></tr>`).join('')}</table></div><div class="note">Descriptive, in-sample, and with many patterns tested some will look "significant" by luck. The models only use them as inputs and are judged on unseen bars.</div></details>`}
+ const rcr=[0,1,2,3,4].map(k=>RC[k]).filter(q=>q&&q.n>=60);
+ if(rcr.length)h+=`<div class="note"><b>Online recalibration</b> (adapts within hours, on top of the retrained models): ${[0,1,2,3,4].map(k=>RC[k]&&RC[k].n>=60?`${NM[k]} slope ${RC[k].a.toFixed(2)}, shift ${RC[k].b.toFixed(2)} (n=${RC[k].n})`:`${NM[k]} waiting for 60 resolved calls`).join(' · ')}. Slope 1 and shift 0 means the model is trusted as is; below 1 means it has been overconfident lately; negative means its direction has recently been wrong and is being flipped.</div>`;
  if(M[0]&&M[0].selTouched)h+=`<div class="warn">Because test mode picks the champion configuration on the most recent 10% of bars, the lockbox figures elsewhere on this page are no longer a single untouched test. The forward results above are the clean evidence.</div>`;
  const op=[...B.querySelectorAll('details')].map(d=>d.open);B.innerHTML=h;B.querySelectorAll('details').forEach((d,i)=>{if(op[i])d.open=true});
  $('tmon').onchange=e=>{TESTMODE=e.target.checked;lsSet(TMON,TESTMODE?'1':'0');renderTest()};$('tmn').onchange=e=>{TNF=+e.target.value;renderTest()};$('tmrun').onclick=()=>testRun(TNF)}
@@ -705,11 +719,11 @@ const DBS=(lsGet('btc15_dbs')||'https://data-api.binance.vision,https://api.bina
 const SBX=/claude|anthropic/i.test(location.hostname);
 let DBI=-1,DON=(lsGet('btc15_direct')??'1')!=='0',DSRV=0,DCH={t:0};
 async function dj(url,ms=7000){const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),ms);try{const r=await fetch(url,{signal:ctl.signal,cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);return await r.json()}catch(e){throw new Error(e.name=='AbortError'?'timeout':e.message)}finally{clearTimeout(t)}}
-async function bj(path){const order=DBI>=0?[DBI,...DBS.keys()].filter((v,i,a)=>a.indexOf(v)==i):[...DBS.keys()];let err='';
- for(const i of order){try{const j=await dj(DBS[i]+path);DBI=i;return j}catch(e){err+=DBS[i].replace('https://','')+': '+e.message+'; '}}throw new Error(err.slice(0,200))}
+async function bj(path,tmo){const order=DBI>=0?[DBI,...DBS.keys()].filter((v,i,a)=>a.indexOf(v)==i):[...DBS.keys()];let err='';
+ for(const i of order){try{const j=await dj(DBS[i]+path,tmo||7000);DBI=i;return j}catch(e){err+=DBS[i].replace('https://','')+': '+e.message+'; '}}throw new Error(err.slice(0,200))}
 const kRow=r=>[+r[0],+r[1],+r[2],+r[3],+r[4],+r[5],+r[9],+r[8]];
 async function dCandles(tf,days){const ms=tf=='15m'?9e5:6e4,now=Date.now(),end=Math.floor(now/ms)*ms,starts=[];for(let s=end-days*864e5;s<end;s+=1000*ms)starts.push(s);
- const pages=await Promise.all(starts.map(s=>bj(`/api/v3/klines?symbol=BTCUSDT&interval=${tf}&startTime=${s}&endTime=${Math.min(end,s+1000*ms)-1}&limit=1000`))),seen=new Set(),rows=[];
+ const pages=await Promise.all(starts.map(s=>bj(`/api/v3/klines?symbol=BTCUSDT&interval=${tf}&startTime=${s}&endTime=${Math.min(end,s+1000*ms)-1}&limit=1000`,25000))),seen=new Set(),rows=[];
  pages.forEach(p=>p.forEach(r=>{const q=kRow(r);if(q[0]+ms<=now&&!seen.has(q[0])){seen.add(q[0]);rows.push(q)}}));rows.sort((a,b)=>a[0]-b[0]);return{rows,source:'Binance (direct from your browser, '+DBS[DBI].replace('https://','')+')'}}
 function dBook(d,mid){const bids=d.bids.map(x=>[+x[0],+x[1]]),asks=d.asks.map(x=>[+x[0],+x[1]]);if(!bids.length||!asks.length)return null;const bb=bids[0][0],ba=asks[0][0],m=(bb+ba)/2;
  const band=f=>{let b=0,a=0;for(const[p,q]of bids)if(p>=m*(1-f))b+=q*p;for(const[p,q]of asks)if(p<=m*(1+f))a+=q*p;return{b,a}};const x1=band(.001),x5=band(.005);
@@ -1068,7 +1082,7 @@ function overlay(force){if(BUSY||!DBASE||!M.length||!snapFresh()||SNAP.file||!SN
  let v=null,bv=null;if(fl&&fl.volWin!=null){v=fl.volWin*sc;bv=fl.buyWin*sc}else{const q=DBASE[DBASE.length-1];v=q.v;bv=q.bv}
  const fb={t:W.start,o:W.ref,h:hi,l:lo,c:px,v:v,bv:SRC=='exec'?bv:null,n:fl&&fl.tradesWin!=null?fl.tradesWin:null,m:null,forming:true};
  D=DBASE.concat([fb]);prep();detPrep();LB=D.length-2;const i=D.length-1;
- if(CX[i]){const raw=NAMES.map(q=>CX[i][q]);for(const m of M){const r=m.fx(raw);m.cal[i]=r.cal;m.ens[i]=r.ens;m.names.forEach((q,j)=>m.P[q][i]=r.p[j])}}
+ if(CX[i]){const raw=NAMES.map(q=>CX[i][q]);M.forEach((m,k)=>{const r=m.fx(raw);m.cal[i]=adjP(k,r.cal);m.ens[i]=r.ens;m.names.forEach((q,j)=>m.P[q][i]=r.p[j])})}
  EXC={};OVT=Date.now();OVN++;OVMS=performance.now()-t0;render()}
 function livePill(){const B=$('livepill');if(!B)return;const ob=$('offbanner');if(ob){const up=snapFresh()&&!SNAP.file;ob.style.display=up&&!SNAP.direct?'none':'block';if(SBX&&!up){ob.innerHTML='<b>This claude.ai preview cannot fetch live prices</b> (it blocks outside requests), so what you see is built-in demo data. Open this same page as a normal web page in your phone browser (Chrome or Safari) and it will connect to Binance and Coinbase by itself.';return}if(up&&SNAP.direct)ob.innerHTML='<b>Direct mode</b>: your browser is fetching Binance and Coinbase itself (price, candles, volume, order book, trades). Futures data (Binance futures, Bybit, OKX: open interest, funding, order books) and the liquidation stream are included when those exchanges allow your connection; CoinGlass and TradingView are not available here. It only runs while this tab stays open. For the full feed run <code>btc_live.py</code> on a computer.';else if(!up)ob.innerHTML=(SBASE==null?'':'<b>Not connected to a live data server, so nothing can update.</b> ')+'To make this dashboard run on its own: start <code>python btc_live.py</code> on your computer, then open <b>http://localhost:8765</b> in your browser (not a downloaded or claude.ai copy). It connects automatically and updates every few seconds.'+(SERR?'<div class="k" style="margin-top:4px">'+SERR+'</div>':'')}const ok=snapFresh()&&!SNAP.file&&!SNAP.stale,live=ok&&DBASE&&OVN>0&&Date.now()-OVT<15000;
  B.className='pill '+(live&&!TRUN?'on':ok?'warm':'off');B.innerHTML=TRUN&&ok?`<i></i>LIVE feed · running the learning test (charts pause ~40 s)`:live?`<i></i>LIVE · updated ${new Date(OVT).toLocaleTimeString([],{hour12:false})}`:ok?`<i></i>${HISTSRC?'LIVE feed · waiting for the forming bar':'Feed connected · loading history…'}`:`<i></i>${SBASE==null?'Not connected':'Reconnecting to '+(SBASE||'server')+'…'}`;
