@@ -51,6 +51,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
 <div id="calls" class="card" style="margin:8px 0"></div>
 <div id="rec" class="card" style="margin:8px 0"></div>
 <div class="sub"><span id="src">Loading…</span> <b id="st"></b> <span id="livepill" class="pill off"><i></i>Not connected</span> <button id="refbtn" class="b" style="margin-left:6px;padding:3px 12px">↻ Refresh data</button> <span id="refmsg" class="k"></span></div>
+<div class="sub k"><label><input type="checkbox" id="optAwake" checked> Keep screen awake</label> &nbsp; <label><input type="checkbox" id="optAlert"> Sound + vibrate on a new trade call</label></div>
 <div class="alert" id="alert"></div>
 <div class="card" id="winc"><div class="row" style="justify-content:space-between"><div><div class="k">15-MINUTE WINDOW MARKET · price to beat</div><div class="note" id="wclock" style="margin:0"></div></div><span class="badge es" id="wmode">–</span></div>
  <div class="wi"><div><label>Mode</label><select id="wm"><option value="auto">Auto</option><option value="live">Live feed</option><option value="replay">Replay last bar</option><option value="manual">Manual</option></select></div>
@@ -562,7 +563,7 @@ function whaleState(){if(typeof snapFresh==='function'&&snapFresh()&&SNAP.flow){
    fired and none disagreeing), counted only if issued with >= `scalpMin` minutes left and the price has not already run > 1σ the called way.
    Win = price reaches +target before -stop within `scalpWin` minutes (target = stop = max(k·σ·√scalpWin, floor bps)); neither = timeout.
    ====================================================================================================== */
-const SBC={early:6,need:.6,scalpMin:3,scalpWin:4,scalpK:.5,scalpFloor:1.5};
+const SBC={early:6,need:.6,scalpMin:3,scalpWin:4,hold:8,scalpK:.5,scalpFloor:1.5};
 function endGate(ev,o){/* the NON-price gates of an ending call; shared by the live card and the replay */
  const side=ev.P>=.5?1:-1,Ps=side>0?ev.P:1-ev.P,why=[];
  if(o.secLeft<15)why.push('Under 15 seconds left: too late to place or fill an order reliably');if(o.secLeft>900.5)why.push('Window has not started yet');
@@ -641,7 +642,7 @@ function fitOR(rows,W=200,lam=4,lamb=10){const r=rows.slice(-W);if(r.length<60)r
  for(let it=0;it<25;it++){let ga=lam*(a-1),gb=lamb*b,haa=lam,hab=0,hbb=lamb;for(let i=0;i<z.length;i++){const p=sigm(a*z[i]+b),w=p*(1-p),e=p-y[i];ga+=e*z[i];gb+=e;haa+=w*z[i]*z[i];hab+=w*z[i];hbb+=w}
   const det=haa*hbb-hab*hab||1e-9;a-=(hbb*ga-hab*gb)/det;b-=(haa*gb-hab*ga)/det;a=clamp(a,-3,3);b=clamp(b,-1.5,1.5)}return{a,b,n:z.length}}
 const adjWith=(q,p)=>q&&q.n>=60?sigm(q.a*lg(clamp(p,.001,.999))+q.b):p,adjP=(k,p)=>adjWith(RC[k],p);
-function refreshRC(){const J=tjLoad().filter(e=>e.y!=null);for(let k=0;k<5;k++){const rows=[];if(TR)TR.recs.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr,y:e.y,t:e.t}));J.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr!=null?e.pr:e.p,y:e.y,t:e.t}));rows.sort((x,y)=>x.t-y.t);RC[k]=fitOR(rows)}}
+function refreshRC(){const J=tjLoad().filter(e=>e.y!=null);for(let k=0;k<5;k++){const rows=[];if(TR)TR.recs.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr,y:e.y,t:e.t}));J.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr!=null?e.pr:e.p,y:e.y,t:e.t}));rows.sort((x,y)=>x.t-y.t);RC[k]=fitOR(rows);if(k>=2)RC[k].a=clamp(RC[k].a,.2,1.2)}}
 function tjLoad(){try{return JSON.parse(localStorage.getItem(TMK)||'[]')}catch(_){return[]}}function tjSave(){try{localStorage.setItem(TMK,JSON.stringify(TJ.slice(-6000)))}catch(_){}}
 function testLive(){TJ=tjLoad();const idx=new Map(D.map((x,i)=>[x.t,i])),n=D.length;
  TJ.forEach(e=>{if(e.y==null){const j=idx.get(e.t);if(j!==undefined&&j+e.H<n)e.y=c[j+e.H]>c[j]?1:0}});
@@ -681,6 +682,28 @@ function renderRec(){const B=$('rec');if(!B)return;const J=(TJ.length?TJ:tjLoad(
  if(gs.length)h+=`<div class="k" style="margin-top:8px">Accuracy by setup grade (all horizons): ${gs.map(x=>`<b>${x.g}</b> ${tpc(x.a,0)} <span class="k">(n=${x.n})</span>`).join(' · ')}</div>`;
  if(!J.length&&!ec.w&&!ec.l&&!sc.w&&!sc.l)h+=`<div class="note">Nothing scored yet. Keep this page open on a live feed: the first results arrive after the first 15-minute window closes. Small samples (under ~30) swing wildly and prove nothing.</div>`;
  B.innerHTML=h}
+
+
+/* learned gate: the confidence level at which this page's own scored 15m calls were reliably above 50% (null until there is evidence) */
+let LNC={key:'',v:null};
+function learnedNeed(rows){const J=rows||(TJ.length?TJ:tjLoad());let nr=0;for(const e of J)if(e.k==0&&e.y!=null)nr++;const key=rows?null:J.length+':'+nr;if(key&&LNC.key==key)return LNC.v;const v=learnedNeed0(J.filter(e=>e.k==0&&e.y!=null));if(key){LNC.key=key;LNC.v=v}return v}
+function learnedNeed0(r){if(r.length<60)return null;let best=null;
+ for(const t of[.55,.58,.60,.62,.65,.68,.70]){const q=r.filter(e=>Math.max(e.p,1-e.p)>=t);if(q.length<40)continue;const w=q.filter(e=>(e.p>.5)==!!e.y).length,s=wilS(w,q.length);if(s.lb>.5&&(!best||s.lb>best.lb+.005))best={t,lb:s.lb,p:s.p,n:q.length}}
+ return best}
+function tReport(){const J=(TJ.length?TJ:tjLoad()),res=J.filter(e=>e.y!=null),L=[];const pc1=(a,b)=>b?(100*a/b).toFixed(1)+'% ('+a+'/'+b+')':'n/a';
+ L.push('BTC15 RESULTS REPORT '+new Date().toISOString()+' | champion '+CURCFG+' | journal '+J.length+' logged, '+res.length+' scored');
+ if(J.length)L.push('journal span '+new Date(J[0].t).toISOString().slice(0,16)+' to '+new Date(J[J.length-1].t).toISOString().slice(0,16));
+ for(let k=0;k<5;k++){const r=res.filter(e=>e.k==k),hit=r.filter(e=>(e.p>.5)==!!e.y).length,hr=r.filter(e=>(e.pr>.5)==!!e.y).length,cf=r.filter(e=>Math.max(e.p,1-e.p)>=.6),ch=cf.filter(e=>(e.p>.5)==!!e.y).length;
+  L.push(NM[k]+': adj acc '+pc1(hit,r.length)+' | raw acc '+pc1(hr,r.length)+' | conf>=60% '+pc1(ch,cf.length))}
+ const r0=res.filter(e=>e.k==0);const B=[[.5,.55],[.55,.6],[.6,.65],[.65,.7],[.7,1.01]];
+ L.push('15m calibration (stated confidence -> actual hit): '+B.map(([a,b])=>{const q=r0.filter(e=>{const m=Math.max(e.p,1-e.p);return m>=a&&m<b});return Math.round(a*100)+'-'+Math.min(100,Math.round(b*100))+'%: '+pc1(q.filter(e=>(e.p>.5)==!!e.y).length,q.length)}).join(' ; '));
+ const gs={};r0.forEach(e=>{const g=e.g||'?';(gs[g]=gs[g]||[0,0]);gs[g][1]++;if((e.p>.5)==!!e.y)gs[g][0]++});L.push('15m by signal grade: '+Object.keys(gs).sort().map(g=>g+' '+pc1(gs[g][0],gs[g][1])).join(' ; '));
+ const hb={};r0.forEach(e=>{const h=Math.floor(new Date(e.t).getUTCHours()/6)*6;(hb[h]=hb[h]||[0,0]);hb[h][1]++;if((e.p>.5)==!!e.y)hb[h][0]++});L.push('15m by UTC 6h block: '+Object.keys(hb).map(h=>h+'h '+pc1(hb[h][0],hb[h][1])).join(' ; '));
+ {const ln=learnedNeed();L.push('learned gate: '+(ln?'min confidence '+Math.round(ln.t*100)+'% (hit '+(ln.p*100).toFixed(1)+'%, lower bound '+(ln.lb*100).toFixed(1)+'%, n='+ln.n+')':'none yet (no confidence level has been reliably above 50%)'))}
+ try{const T=sbTally(SBL);L.push('scoreboard ending calls: '+T.end.w+'W '+T.end.l+'L late '+T.end.late+' none '+T.end.none+' | scalp: '+T.scalp.w+'W '+T.scalp.l+'L '+T.scalp.t+' timeout | autoNeed '+autoNeed()+' | SBC '+JSON.stringify(SBC))}catch(_){}
+ L.push('online recal: '+[0,1,2,3,4].map(k=>RC[k]&&RC[k].n>=60?NM[k]+' a'+RC[k].a.toFixed(2)+' b'+RC[k].b.toFixed(2)+' n'+RC[k].n:NM[k]+' waiting').join(' ; '));
+ if(TR)L.push('fast-forward: '+TR.nF+' bars, '+TR.src+', 15m evolving acc '+(()=>{const q=TR.recs.filter(e=>e.k==0);return pc1(q.filter(e=>(e.pe>.5)==!!e.y).length,q.length)+' vs frozen '+pc1(q.filter(e=>(e.pf>.5)==!!e.y).length,q.length)})());
+ return L.join('\n')}
 function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max(.55,+($('th').value||.55));
  let h=`<div class="row" style="justify-content:space-between;align-items:center"><div class="k">TEST MODE · learning as the markets go by</div><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="tmon" ${TESTMODE?'checked':''}> ${TESTMODE?'ON':'OFF'}</label></div>
  <div class="note">Every closed bar the page logs its probabilities <b>before</b> the outcome exists, scores them later, and at each 15-minute roll retrains three candidate models (core features, + candlestick patterns, + recent-heavy training with extra weight on past confident mistakes). The champion is chosen on data it was not fitted on, and a challenger must win by a margin. Current champion: <b>${(TCFG.find(c=>c.id==CURCFG)||{}).label||CURCFG}</b>. Candlestick patterns (engulfing, hammer, shooting star, morning/evening star, three soldiers/crows, inside bar, doji, run length, body and wick ratios) are model inputs.</div>
@@ -710,8 +733,9 @@ function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max
  const rcr=[0,1,2,3,4].map(k=>RC[k]).filter(q=>q&&q.n>=60);
  if(rcr.length)h+=`<div class="note"><b>Online recalibration</b> (adapts within hours, on top of the retrained models): ${[0,1,2,3,4].map(k=>RC[k]&&RC[k].n>=60?`${NM[k]} slope ${RC[k].a.toFixed(2)}, shift ${RC[k].b.toFixed(2)} (n=${RC[k].n})`:`${NM[k]} waiting for 60 resolved calls`).join(' · ')}. Slope 1 and shift 0 means the model is trusted as is; below 1 means it has been overconfident lately; negative means its direction has recently been wrong and is being flipped.</div>`;
  if(M[0]&&M[0].selTouched)h+=`<div class="warn">Because test mode picks the champion configuration on the most recent 10% of bars, the lockbox figures elsewhere on this page are no longer a single untouched test. The forward results above are the clean evidence.</div>`;
+ h+=`<details data-id="tmrep"><summary>Results report (copy and send it to me to evolve the model)</summary><textarea id="tmreptx" readonly rows="12" style="width:100%;font-size:12px;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px"></textarea><div class="row" style="margin-top:6px"><button id="tmcopy">Copy report</button><span class="k" id="tmcm"></span></div></details>`;
  const op=[...B.querySelectorAll('details')].map(d=>d.open);B.innerHTML=h;B.querySelectorAll('details').forEach((d,i)=>{if(op[i])d.open=true});
- $('tmon').onchange=e=>{TESTMODE=e.target.checked;lsSet(TMON,TESTMODE?'1':'0');renderTest()};$('tmn').onchange=e=>{TNF=+e.target.value;renderTest()};$('tmrun').onclick=()=>testRun(TNF)}
+ $('tmon').onchange=e=>{TESTMODE=e.target.checked;lsSet(TMON,TESTMODE?'1':'0');renderTest()};$('tmn').onchange=e=>{TNF=+e.target.value;renderTest()};$('tmrun').onclick=()=>testRun(TNF);try{const ta=$('tmreptx');ta.value=tReport();$('tmcopy').onclick=async()=>{ta.value=tReport();ta.select();let ok=false;try{await navigator.clipboard.writeText(ta.value);ok=true}catch(_){try{ok=document.execCommand('copy')}catch(_){}}$('tmcm').textContent=ok?'Copied. Paste it into the chat.':'Press and hold the text, Select all, Copy.'}}catch(e){}}
 
 /* ================= DIRECT MODE: the browser fetches Binance + Coinbase itself when no btc_live.py server is reachable =================
    Gives price, candles, taker volume, order book and recent trades. No derivatives (open interest, funding, liquidations) and no TradingView.
@@ -723,7 +747,7 @@ async function dj(url,ms=7000){const ctl=new AbortController(),t=setTimeout(()=>
 async function bj(path,tmo){const order=DBI>=0?[DBI,...DBS.keys()].filter((v,i,a)=>a.indexOf(v)==i):[...DBS.keys()];let err='';
  for(const i of order){try{const j=await dj(DBS[i]+path,tmo||7000);DBI=i;return j}catch(e){err+=DBS[i].replace('https://','')+': '+e.message+'; '}}throw new Error(err.slice(0,200))}
 const kRow=r=>[+r[0],+r[1],+r[2],+r[3],+r[4],+r[5],+r[9],+r[8]];
-async function dCandles(tf,days){const ms=tf=='15m'?9e5:6e4,now=Date.now(),end=Math.floor(now/ms)*ms,starts=[];for(let s=end-days*864e5;s<end;s+=1000*ms)starts.push(s);
+async function dCandles(tf,days){const ms=tf=='15m'?9e5:6e4,now=Date.now()+DSK,end=Math.floor(now/ms)*ms,starts=[];for(let s=end-days*864e5;s<end;s+=1000*ms)starts.push(s);
  const pages=await Promise.all(starts.map(s=>bj(`/api/v3/klines?symbol=BTCUSDT&interval=${tf}&startTime=${s}&endTime=${Math.min(end,s+1000*ms)-1}&limit=1000`,25000))),seen=new Set(),rows=[];
  pages.forEach(p=>p.forEach(r=>{const q=kRow(r);if(q[0]+ms<=now&&!seen.has(q[0])){seen.add(q[0]);rows.push(q)}}));rows.sort((a,b)=>a[0]-b[0]);return{rows,source:'Binance (direct from your browser, '+DBS[DBI].replace('https://','')+')'}}
 function dBook(d,mid){const bids=d.bids.map(x=>[+x[0],+x[1]]),asks=d.asks.map(x=>[+x[0],+x[1]]);if(!bids.length||!asks.length)return null;const bb=bids[0][0],ba=asks[0][0],m=(bb+ba)/2;
@@ -753,15 +777,17 @@ let WP={hi:0,b:null,bt:0,c:null,ct:0,wsb:null,wsc:null,tb:0,tc:0,lat:null};
 function wsPrice(){if(typeof WebSocket=='undefined')return;const now=Date.now();
  if(!WP.wsb&&now-WP.tb>3000){WP.tb=now;try{const ov=lsGet('btc15_wsb'),H=LPH,u=ov||H[WP.hi%H.length]+'/stream?streams=btcusdt@trade/btcusdt@depth20@100ms',w=new WebSocket(u);let got=0;WP.wsb=w;LP.host=ov?'custom':H[WP.hi%H.length].replace('wss://','').split(':')[0].split('/')[0];w.onmessage=m=>{try{let j=JSON.parse(m.data);if(j.data)j=j.data;got=1;const nw=Date.now();
   if(j.bids&&j.asks){let bv=0,av=0;for(const x of j.bids)bv+=+x[1];for(const x of j.asks)av+=+x[1];if(bv+av>0){LP.imb=(bv-av)/(bv+av);LP.bv=bv;LP.av=av;LP.dt=nw}}
-  else if(j.p){WP.b=+j.p;WP.bt=nw;const q=+j.q;if(q>0){LP.tr.push([j.T||nw,q,j.m?-1:1]);if(LP.tr.length>40000)LP.tr.splice(0,10000)}if(j.E){const l=nw-j.E;WP.lat=l>=0&&l<5000?l:null}LP.tt=nw}
+  else if(j.p){WP.b=+j.p;WP.bt=nw;const q=+j.q;if(q>0){const sec=Math.floor(nw/1000),a=LP.tr,l=a[a.length-1];if(l&&l[0]==sec)l[j.m?2:1]+=q;else a.push([sec,j.m?0:q,j.m?q:0]);while(a.length&&a[0][0]<sec-330)a.shift()}if(j.E){const l=nw-j.E;WP.lat=l>=0&&l<5000?l:null}LP.tt=nw}
   dQuick()}catch(_){}};w.onclose=w.onerror=()=>{if(WP.wsb===w){WP.wsb=null;if(!got)WP.hi++}}}catch(_){WP.hi++}}
  if(!WP.wsc&&now-WP.tc>20000){WP.tc=now;try{const w=new WebSocket(lsGet('btc15_wsc')||'wss://ws-feed.exchange.coinbase.com');WP.wsc=w;w.onopen=()=>w.send(JSON.stringify({type:'subscribe',product_ids:['BTC-USD'],channels:['ticker']}));w.onmessage=m=>{try{const j=JSON.parse(m.data);if(j.type=='ticker'&&j.price){WP.c=+j.price;WP.ct=Date.now()}}catch(_){}};w.onclose=w.onerror=()=>{WP.wsc=null}}catch(_){}}}
 let DQT=0;
 function dQuick(){const S=SNAP;if(!S||!S.direct||Date.now()-DQT<400)return;DQT=Date.now();const now=Date.now(),b=now-WP.bt<5000?WP.b:null,c=now-WP.ct<8000?WP.c:null;if(b==null)return;
  const by=Object.assign({},S.price.by);by.binance=b;if(c!=null)by.coinbase=c;const sp=[by.binance,by.coinbase].filter(x=>x!=null).sort((x,y)=>x-y);
  S.price.by=by;S.price.consensus=sp.length==2?(sp[0]+sp[1])/2:sp[0];S.price.gapBps=sp.length>1?(sp[1]-sp[0])/S.price.consensus*1e4:null;
- if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,by.binance);S.window.lo=Math.min(S.window.lo??1e18,by.binance)}S.window.secLeft=(S.window.end-now)/1e3;if(typeof fastRender=='function')fastRender()}
-async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=performance.now(),slow=now-DCH.t>=5000,WH=10;
+ if(S.window&&S.window.ref!=null){S.window.hi=Math.max(S.window.hi??-1e18,by.binance);S.window.lo=Math.min(S.window.lo??1e18,by.binance)}S.window.secLeft=(S.window.end-now-DSK)/1e3;if(S._rxFull&&now-S._rxFull<45000&&S.window.start==Math.floor((now+DSK)/9e5)*9e5)S._rx=now;if(typeof fastRender=='function')fastRender()}
+let DSK=0,DSKS=[],DSKT=0;
+async function dSync(){if(Date.now()-DSKT<60000)return;DSKT=Date.now();try{const t0=Date.now(),j=await bj('/api/v3/time',6000),t1=Date.now();if(j&&j.serverTime&&t1-t0<3000){DSKS.push(j.serverTime+(t1-t0)/2-t1);if(DSKS.length>5)DSKS.shift();const q=[...DSKS].sort((a,b)=>a-b);DSK=q[q.length>>1]}}catch(_){}}
+async function dPoll(){dSync();const now=Date.now(),tn=now+DSK,w0=Math.floor(tn/9e5)*9e5,t0=performance.now(),slow=now-DCH.t>=5000,WH=10;
  const [tk,k15,k1]=await Promise.all([bj('/api/v3/ticker/price?symbol=BTCUSDT').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=15m&limit=3').catch(e=>({err:e.message})),bj('/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20').catch(e=>({err:e.message}))]);
  const ms=Math.round(performance.now()-t0);if(!Array.isArray(k15)||!Array.isArray(k1))throw new Error((k15&&k15.err)||(k1&&k1.err)||'no candles');
  if(slow){DCH.t=now;(async()=>{const [dp,ag,cb]=await Promise.all([bj('/api/v3/depth?symbol=BTCUSDT&limit=500').catch(()=>null),bj('/api/v3/aggTrades?symbol=BTCUSDT&limit=1000').catch(()=>null),dj(CBH+'/products/BTC-USD/ticker').catch(e=>({err:e.message}))]);DCH.dp=dp;DCH.ag=ag;DCH.cb=cb;DCH.cbT=Date.now()})()}
@@ -783,7 +809,7 @@ async function dPoll(){const now=Date.now(),w0=Math.floor(now/9e5)*9e5,t0=perfor
  let liq=null;if(LQ.ok){const sm=w=>{const e=LQ.ev.filter(x=>x[0]>=now-w);return[e.filter(x=>x[1]=='long').reduce((s,x)=>s+x[2],0),e.filter(x=>x[1]=='short').reduce((s,x)=>s+x[2],0)]},a5=sm(3e5),a15=sm(9e5);liq={long5m:a5[0],short5m:a5[1],long15m:a15[0],short15m:a15[1],source:'Binance futures stream, counted since this page opened'}}
  const off={ok:false,off:true,err:'not available in direct mode',ms:null},src={binance:{ok:true,err:null,ms:(WP.lat!=null&&Date.now()-WP.bt<5000)?WP.lat:ms,off:false,age:0},coinbase:cbp?{ok:true,err:null,ms:null,off:false,age:0}:{ok:false,off:false,err:DCH.cb&&DCH.cb.err?DCH.cb.err:'no data',ms:null},binance_fut:lsrc('binance_fut'),bybit:lsrc('bybit'),okx:lsrc('okx'),coinglass:{ok:false,off:true,err:'needs a private API key; not safe in a public page',ms:null},tradingview:{ok:false,off:true,err:'blocked for browsers (no cross-site access)',ms:null},liq_ws:LQ.ok?{ok:true,err:null,ms:null,off:false}:{ok:false,off:false,err:LQ.err,ms:null},calendar:null};
  const prev=[...rows15].reverse().find(r=>r[0]+9e5<=now);
- return{v:1,direct:true,ts:Date.now(),stale:false,window:{start:w0,end:w0+9e5,ref,hi,lo,path,secLeft:(w0+9e5-now)/1e3},price:{consensus:cons,by:Object.assign({},spot,byx),gapBps:gap},vol:{sigm:null},book,flow,deriv:Object.assign({oi,funding:fund,oiChg5m:oiChg,lsRatio:ls},liq?{liq}:{}),ta:null,sources:src,window_cal:null,model:null,whaleBtc:WH,events:[],lastWindow:prev?{start:prev[0],open:prev[1],close:prev[4]}:null}}
+ return{v:1,direct:true,ts:Date.now(),stale:false,window:{start:w0,end:w0+9e5,ref,hi,lo,path,secLeft:(w0+9e5-tn)/1e3},price:{consensus:cons,by:Object.assign({},spot,byx),gapBps:gap},vol:{sigm:null},book,flow,deriv:Object.assign({oi,funding:fund,oiChg5m:oiChg,lsRatio:ls},liq?{liq}:{}),ta:null,sources:src,window_cal:null,model:null,whaleBtc:WH,events:[],lastWindow:prev?{start:prev[0],open:prev[1],close:prev[4]}:null}}
 /* ---- UI ---- */
 const $=id=>document.getElementById(id),fx=x=>Math.round(x).toLocaleString('en-US'),pc=(x,d=1)=>(x*100).toFixed(d)+'%';
 const SRCL={exec:['EXECUTED taker flow (real trade data)','ex'],est:['ESTIMATED from candle shape (no trade data in this CSV)','es'],sim:['SIMULATED flow (demo data)','es']};
@@ -957,7 +983,7 @@ function snapFresh(){return !!(SNAP&&SNAP.ts&&Date.now()-SNAP._rx<8000)}
 let BAS=[],BASRX=0;
 function basTrack(){const S=SNAP;if(!S||!S.price||!S.price.by||S._rx===BASRX)return;BASRX=S._rx;const b=S.price.by.binance,c=S.price.by.coinbase;if(b==null||c==null)return;BAS.push((b-c)/((b+c)/2)*1e4);if(BAS.length>240)BAS.shift()}
 function basGap(){if(BAS.length<24)return null;const q=[...BAS].sort((a,b)=>a-b),med=q[q.length>>1];return{dev:Math.abs(BAS[BAS.length-1]-med),med}}
-function autoNeed(){let w=0,l=0;try{const T=sbTally(SBL);w=T.end.w;l=T.end.l}catch(_){}const n=w+l;if(n<30)return 60;const acc=w/n;return clamp(Math.round(60+(0.6-acc)*50),58,70)}
+function autoNeed(){try{const ln=learnedNeed();if(ln)return clamp(Math.round(ln.t*100),58,72)}catch(_){}let w=0,l=0;try{const T=sbTally(SBL);w=T.end.w;l=T.end.l}catch(_){}const n=w+l;if(n<30)return 60;const acc=w/n;return clamp(Math.round(60+(0.6-acc)*50),58,70)}
 function winState(){
  const live=snapFresh()&&SNAP.window&&SNAP.price&&SNAP.price.consensus,rep=D.length>2&&D[L].m&&D[L].m.length==15&&M.length;
  let mode=WSEL=='auto'?(live?'live':rep?'replay':'manual'):WSEL;if(mode=='live'&&!live)mode=rep?'replay':'manual';if(mode=='replay'&&!rep)mode='manual';
@@ -972,6 +998,7 @@ function winState(){
  if(sg==null&&WSV.length){sg=Math.sqrt(WSV[WSV.length-1])/Math.sqrt(15)}
  st.ref=ref;st.px=px;st.secLeft=sec;st.p0=p0;st.sigm=sg;st.path=path;st.wstart=wstart;
  /* source agreement widens the allowed reference noise */
+ if(mode=='live'&&SNAP.direct&&Math.abs(DSK)>1500)st.notes.push('Your phone clock is off by '+(DSK/1e3).toFixed(1)+' s. The page is correcting for it using Binance time.');
  let basis=nz('wbasis')||0,gap=null;if(mode=='live'&&SNAP.price.gapBps!=null){const bg=basGap();if(bg){gap=bg.dev;st.basMed=bg.med;basis=Math.max(basis,gap/2)}else st.notes.push('Calibrating the normal Binance-vs-Coinbase price gap (USDT vs USD), about 2 minutes; the venue-disagreement check starts after that.')}
  st.basis=basis;st.gap=gap;return st}
 const sideTxt=s=>s>0?'UP':'DOWN';
@@ -979,6 +1006,7 @@ function ctxSignals(side){/* informational only: live derivatives/flow context t
  const pro=[],con=[];if(!snapFresh())return{pro,con};const S=SNAP,sg=side>0?1:-1;
  const bk=S.book&&(S.book.binance||S.book.coinbase);if(bk&&bk.imb05!=null){const v=bk.imb05;if(v*sg>.12)pro.push('Order book is stacked toward '+(sg>0?'bids':'asks')+' within 0.5% ('+(v*100).toFixed(0)+'%)');else if(v*sg<-.12)con.push('Order book leans against it ('+(v*100).toFixed(0)+'% bid-ask imbalance)')}
  const fl=S.flow&&(S.flow.binance||S.flow.coinbase);if(fl&&fl.cvd5m!=null&&fl.vol5m>0){const v=fl.cvd5m/fl.vol5m;if(v*sg>.06)pro.push('Executed taker flow (5m) favors '+(sg>0?'buyers':'sellers'));else if(v*sg<-.06)con.push('Executed taker flow (5m) favors '+(sg>0?'sellers':'buyers'))}
+ try{if(S.direct&&Date.now()-LP.tt<5000){const q=lpSum(6e4);if(q.v>=.3&&q.sh!=null){const v=(q.sh-.5)*2;if(v*sg>.16)pro.push('Live taker flow (last 60s) favors '+(sg>0?'buyers':'sellers')+' ('+(q.sh*100).toFixed(0)+'% buying)');else if(v*sg<-.16)con.push('Live taker flow (last 60s) favors '+(sg>0?'sellers':'buyers')+' ('+(q.sh*100).toFixed(0)+'% buying)')}}}catch(_){}
  const D_=S.deriv||{};if(D_.funding&&D_.funding.avg!=null){const f=D_.funding.avg*1e4;if(Math.abs(f)>5)(f*sg>0?con:pro).push('Funding is extreme ('+f.toFixed(1)+' bps): crowded '+(f>0?'longs':'shorts')+' can unwind')}
  if(D_.liq&&(D_.liq.long5m+D_.liq.short5m)>2e6){const l=D_.liq.long5m,s_=D_.liq.short5m;if(l>2*s_)(sg<0?pro:con).push('Long liquidations dominate the last 5m ($'+(l/1e6).toFixed(1)+'M)');else if(s_>2*l)(sg>0?pro:con).push('Short liquidations dominate the last 5m ($'+(s_/1e6).toFixed(1)+'M)')}
  if(S.ta&&S.ta.tv&&S.ta.tv['15m']&&S.ta.tv['15m'].rec!=null){const r=S.ta.tv['15m'].rec;if(r*sg>.3)pro.push('TradingView 15m technicals lean '+(sg>0?'buy':'sell')+' (unofficial feed)');else if(r*sg<-.3)con.push('TradingView 15m technicals lean '+(sg>0?'sell':'buy')+' (unofficial feed)')}
@@ -1073,7 +1101,7 @@ async function pollOnce(){if(!SBASE&&SBASE!=='')return;
  if(DON&&Date.now()-DSRV<30000)return pollDirect();
  try{const r=await fetch(SBASE+'/api/snapshot',{cache:'no-store'});if(!r.ok)throw new Error('HTTP '+r.status);const s=await r.json();s._rx=Date.now();SOFF=s.ts-Date.now();SNAP=s;SERR='';adoptCal(s.window_cal)}
  catch(e){SERR='Cannot reach '+(SBASE||'this server')+' ('+e.message+').';if(DON){DSRV=Date.now();await pollDirect()}}}
-async function pollDirect(){try{const s=await dPoll();s._rx=Date.now();SOFF=0;SNAP=s;SERR=''}catch(e){SERR='Direct mode could not reach Binance/Coinbase ('+e.message+'). '+(/claude\.ai|claudeusercontent/.test(location.hostname)?'The claude.ai preview blocks outside requests: open a downloaded copy of the page in your browser instead.':'Your network or region may be blocking them.')}}
+async function pollDirect(){try{const s=await dPoll();s._rx=s._rxFull=Date.now();SOFF=DSK;SNAP=s;SERR=''}catch(e){SERR='Direct mode could not reach Binance/Coinbase ('+e.message+'). '+(/claude\.ai|claudeusercontent/.test(location.hostname)?'The claude.ai preview blocks outside requests: open a downloaded copy of the page in your browser instead.':'Your network or region may be blocking them.')}}
 function adoptCal(c){if(!c||WR||!c.lockbox)return;WPAR={a:c.a,b:0,c:c.c,fitted:!!c.used,n:c.n_windows};WENGR=c}
 let SFAIL=0,SLOOP=0,DBASE=null,OVT=0,OVMS=0,OVN=0,OVERR='';
 function lsGet(k){try{return localStorage.getItem(k)}catch(_){return null}}function lsSet(k,v){try{localStorage.setItem(k,v)}catch(_){}}
@@ -1101,7 +1129,7 @@ function maybeHist(){if(BUSY||SBASE==null||!snapFresh()||SNAP.file||!SNAP.window
 /* real-time layer: websocket trades drive the window card and the live pressure card between slower polls */
 let FRT=0;
 function fastRender(){const n=performance.now();if(n-FRT<250)return;FRT=n;try{lpRender();if(M.length&&!BUSY&&winState().mode!='replay')renderWin()}catch(e){OVERR=String(e&&e.message||e)}}
-function lpSum(ms){const now=Date.now(),a=LP.tr;let b=0,s=0;for(let i=a.length-1;i>=0;i--){const x=a[i];if(x[0]<now-ms)break;if(x[2]>0)b+=x[1];else s+=x[1]}return{b,s,v:b+s,sh:b+s>0?b/(b+s):null,d:b-s}}
+function lpSum(ms){const now=Date.now(),a=LP.tr;let b=0,s=0;for(let i=a.length-1;i>=0;i--){const x=a[i];if(x[0]*1000<now-ms)break;b+=x[1];s+=x[2]}return{b,s,v:b+s,sh:b+s>0?b/(b+s):null,d:b-s}}
 function lpRender(){const B=$('lpress');if(!B)return;const now=Date.now(),fresh=now-LP.tt<5000;
  if(!SNAP||!SNAP.direct){B.innerHTML='<div class="k">LIVE pressure (real time)</div><div class="note">Shows in direct mode, from the live trade stream.</div>';return}
  if(!fresh){B.innerHTML='<div class="k">LIVE pressure (real time)</div><div class="note">Waiting for the live trade stream'+(LP.host?' ('+LP.host+')':'')+'. Trying other Binance hosts automatically. Until it connects, the slower meter below is all that updates.</div>';return}
@@ -1195,10 +1223,11 @@ function sbResolve(){const lw=SNAP&&SNAP.lastWindow,now=nowS();let ch=false;
   if(r.type=='end'){if(lw&&lw.start==r.ws){r.status=(r.side>0)==(lw.close>=lw.open)?'win':'loss';r.fin=lw.close>=lw.open?1:-1;ch=true}else if(now>r.ws+9e5+120000){r.status='void';ch=true}}
   else if(r.type=='scalp'&&now>r.ws+9e5){r.status='timeout';ch=true}}
  if(ch)sbSave()}
-function sbLive(st,ev,dd){if(st.mode!='live'||!dd)return;const now=nowS(),ws=st.wstart;sbResolve();
+function sbLive(st,ev,dd){if(st.mode!='live'||!dd)return;const now=nowS(),ws=st.wstart;sbResolve();try{alertCheck(st,dd)}catch(_){}
  if(SBW.ws!==ws){if(SBW.ws!=null&&SBW.full&&!SBW.end&&!SBW.late){SBL.push({id:SBW.ws+'e',type:'end',ws:SBW.ws,t:SBW.ws+9e5,status:'none'});sbSave()}SBW={ws,since:now,full:now<=ws+75000,end:null,late:false,scalp:null,skipS:false}}
  if(!SBW.full)return;const sl=st.secLeft;
- if(!SBW.end&&!SBW.late&&dd.core!='WAIT'){const rec={id:ws+'e',type:'end',ws,t:now,side:dd.side,p:dd.Ps,secLeft:sl,px:st.px,ref:st.ref,conf:dd.conf.label,status:sl>=SBC.early*60?'open':'late'};if(rec.status=='late')SBW.late=true;else SBW.end=rec;SBL.push(rec);sbSave()}
+ if(!SBW.end&&!SBW.late&&dd.core=='WAIT')SBW.cand=null;
+ if(!SBW.end&&!SBW.late&&dd.core!='WAIT'&&(!SBW.cand||SBW.cand.side!=dd.side?(SBW.cand={side:dd.side,t:now},false):now-SBW.cand.t>=SBC.hold*1000)){const rec={id:ws+'e',type:'end',ws,t:now,side:dd.side,p:dd.Ps,secLeft:sl,px:st.px,ref:st.ref,conf:dd.conf.label,status:sl>=SBC.early*60?'open':'late'};if(rec.status=='late')SBW.late=true;else SBW.end=rec;SBL.push(rec);sbSave()}
  const e=15-sl/60;
  if(!SBW.scalp&&!SBW.skipS&&e>=1&&sl>=SBC.scalpMin*60&&D[LB].t+9e5==ws&&st.sigm){const b=scalpBias(detAt(LB));if(b&&b.dir){const mv=b.dir*Math.log(st.px/st.ref),sd=st.sigm*Math.sqrt(e);
    if(mv<sd){const tgt=scalpTarget(st.sigm),rec={id:ws+'s',type:'scalp',ws,t:now,side:b.dir,p:null,secLeft:sl,px:st.px,ref:st.ref,tgt,why:b.f.map(q=>q.nm).join('+'),status:'open'};SBW.scalp=rec;SBL.push(rec);sbSave()}else SBW.skipS=true}}
@@ -1255,4 +1284,16 @@ function renderCalls(){const B=$('calls');if(!B)return;const W=LASTW;if(!W||!W.d
  B.innerHTML=`<div class="k">LIVE CALLS · this 15-minute window · ${mm(sl)} left</div><div class="row" style="gap:8px;flex-wrap:wrap;margin-top:6px">`+
   box('ENDING CALL','how this window finishes (long term)',eh,ec,es,wl(T.end))+box('SCALP CALL','quick move in the next '+SBC.scalpWin+' min (short term)',sh,sc,ss,wl(T.scalp))+`</div>`+
   `<div class="note">Trade-call minimum probability: ${nz('wneed')||an}%${nz('wneed')?' (yours)':an!=60?' (auto-raised/lowered from your recent record)':' (auto: starts at 60% and adapts after 30 decided calls)'}. Price compared on ${st.pxSrc||'consensus'}.</div>`}
+
+/* alerts, keep-awake, resume after the phone sleeps */
+let ALC={key:'',ctx:null},WLK=null;
+const optGet=(k,d)=>{try{const v=localStorage.getItem('btc15_o_'+k);return v==null?d:v=='1'}catch(_){return d}},optSet=(k,v)=>{try{localStorage.setItem('btc15_o_'+k,v?'1':'0')}catch(_){}};
+function beep(){try{const A=window.AudioContext||window.webkitAudioContext;if(!A)return;ALC.ctx=ALC.ctx||new A();const c=ALC.ctx;if(c.state=='suspended')c.resume();const o=c.createOscillator(),g=c.createGain();o.frequency.value=880;g.gain.value=.15;o.connect(g);g.connect(c.destination);o.start();o.stop(c.currentTime+.18)}catch(_){}}
+function alertCheck(st,dd){if(!optGet('alert',false))return;const side=dd.core=='WAIT'?0:dd.side;if(!side||st.secLeft<SBC.early*60)return;const key=st.wstart+':'+side;if(ALC.key===key)return;if(!SBW.cand||SBW.cand.side!=side||nowS()-SBW.cand.t<SBC.hold*1000)return;ALC.key=key;const txt=(side>0?'UP':'DOWN')+' call · '+(dd.grade||'')+' · '+fmtT(st.secLeft)+' left';beep();try{navigator.vibrate&&navigator.vibrate([200,100,200])}catch(_){}const t0=document.title;document.title='🔔 '+txt;setTimeout(()=>{document.title=t0},8000);const m=$('refmsg');if(m)m.textContent=txt}
+async function wakeOn(){try{if(!optGet('awake',true)||!navigator.wakeLock||document.visibilityState!='visible')return;if(WLK&&!WLK.released)return;WLK=await navigator.wakeLock.request('screen')}catch(_){}}
+function initOpts(){const a=$('optAwake'),b=$('optAlert');if(a){a.checked=optGet('awake',true);a.onchange=()=>{optSet('awake',a.checked);if(a.checked)wakeOn();else try{WLK&&WLK.release()}catch(_){}}}
+ if(b){b.checked=optGet('alert',false);b.onchange=()=>{optSet('alert',b.checked);if(b.checked){beep();try{navigator.vibrate&&navigator.vibrate(100)}catch(_){}}}}
+ const first=()=>{wakeOn();document.removeEventListener('pointerdown',first)};document.addEventListener('pointerdown',first);
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState=='visible'){wakeOn();try{DSKT=0;if(WP.wsb&&Date.now()-LP.tt>8000){try{WP.wsb.close()}catch(_){}WP.wsb=null;WP.tb=0}}catch(_){};try{pollOnce()}catch(_){}}})}
+try{initOpts()}catch(e){}
 </script></body></html>
