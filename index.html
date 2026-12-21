@@ -96,7 +96,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
  <p class="note"><b>Live data:</b> this page cannot call exchange APIs itself. <code>btc_live.py</code> (run on your computer) pulls Binance, Coinbase, Bybit, OKX, CoinGlass and a liquidation stream, serves this same dashboard at http://localhost:8765 and feeds the 15-minute window card. TradingView has no public data API, so its optional technical-analysis summary uses an unofficial endpoint and is off by default. <b>What this page cannot do:</b> it retrains from scratch each time you load data, so it cannot keep a production model, compare a new model against it, or retrain on a schedule. That is what <code>btc_engine.py</code> does (champion/challenger registry, 15-minute journal, degradation alerts). Run it, then load its <code>report.json</code> here. Real XGBoost, LightGBM and an LSTM live in that script; this page uses its own gradient-boosted trees, random forest and neural net. Simulated data is a near-random walk, so WAIT is the correct answer there. Not financial advice.</p>
 </div>
 <script>
-const CNAMES=['cb','cu','cl','cEng','cPin','cStar','c3','cIn','cDoji','cRun'],XNAMES=['hs','hc','wk','hv','vv','rp','n16','n96','sq','pvc','ab'],NAMES=['r1','r4','r16','r96','rsi','macd','atrp','vpct','pb','bbw','vwap','d50','ts','acc','vz','f20','f5','cs','dv','ds','dr','dz','sz','bo','sw','mtf','ls',...CNAMES,...XNAMES],NF=NAMES.length,V25FM=NAMES.map(q=>!XNAMES.includes(q)),WU=350,HZ=[1,2,4,16,96],NM=['15m','30m','1h','4h','24h'];
+const CNAMES=['cb','cu','cl','cEng','cPin','cStar','c3','cIn','cDoji','cRun'],XNAMES=['hs','hc','wk','hv','vv','rp','n16','n96','sq','pvc','ab'],NAMES=['r1','r4','r16','r96','rsi','macd','atrp','vpct','pb','bbw','vwap','d50','ts','acc','vz','f20','f5','cs','dv','ds','dr','dz','sz','bo','sw','mtf','ls',...CNAMES,...XNAMES],NF=NAMES.length,NF25=NAMES.length-XNAMES.length,V25FM=NAMES.map(q=>!XNAMES.includes(q)),WU=350,HZ=[1,2,4,16,96],NM=['15m','30m','1h','4h','24h'];
 let LABF=null,D=[],SRC='sim',c,h,l,o,v,atr,E,cvd,bu,Z,PV,CX=[],M=[],L=0,LB=0,sel=0,seed=7;
 const sgn=x=>x>0?1:x<0?-1:0,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),sigm=z=>1/(1+Math.exp(-z)),lg=p=>Math.log((p+1e-6)/(1-p+1e-6));
 function rng(s){return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
@@ -154,7 +154,7 @@ function ctx(i){const px=c[i],a=atr[i],x={};
   x.cIn=h[i]<=h[i-1]&&l[i]>=l[i-1]?1:0;x.cDoji=ba<.1*rg?1:0;
   let run=0;const d0=c[i]>=o[i]?1:-1;for(let k=i;k>i-6&&(c[k]>=o[k]?1:-1)==d0;k--)run++;x.cRun=d0*run}
  {const tt=D[i].t,hr=(tt/36e5)%24,dw=(Math.floor(tt/864e5)+4)%7;x.hs=Math.sin(6.2832*hr/24);x.hc=Math.cos(6.2832*hr/24);x.wk=dw==0||dw==6?1:0;
-  let s8=0,s96=0,ab=0;for(let k=i-7;k<=i;k++)s8+=LR[k]*LR[k];for(let k=i-95;k<=i;k++)s96+=LR[k]*LR[k];x.hv=Math.log(((s8/8)||1e-12)/((s96/96)||1e-12))/2;
+  let s8=0,s96=0;for(let k=i-7;k<=i;k++)s8+=LR[k]*LR[k];for(let k=i-95;k<=i;k++)s96+=LR[k]*LR[k];x.hv=Math.log(((s8/8)||1e-12)/((s96/96)||1e-12))/2;
   let am=0;for(let k=i-23;k<=i;k++)am+=Math.abs(LR[k])/24;let av=0;for(let k=i-23;k<=i;k++)av+=(Math.abs(LR[k])-am)**2/24;x.vv=am?Math.sqrt(av)/am:0;
   let hi96=-1e18,lo96=1e18;for(let k=i-95;k<=i;k++){hi96=Math.max(hi96,h[k]);lo96=Math.min(lo96,l[k])}x.rp=(px-lo96)/((hi96-lo96)||1e-9)-.5;
   x.n16=(c[i]-c[i-16])/(a*4);x.n96=(c[i]-c[i-96])/(a*9.8);
@@ -168,7 +168,7 @@ function edges(X){const e=[];for(let j=0;j<NF;j++){const col=X.map(r=>r[j]).sort
 const bin=(x,e)=>{let b=0;while(b<e.length&&x>e[b])b++;return b};
 function tree(X,g,hs,idx,d,P,r){let G=0,H=0;for(const i of idx){G+=g[i];H+=hs[i]}
  const leaf={v:-G/(H+P.lam)};if(d==0||idx.length<2*P.mn)return leaf;
- const fl=P.act?P.act.slice():[...Array(NF).keys()];for(let k=fl.length-1;k>0;k--){const q=Math.floor(r()*(k+1));[fl[k],fl[q]]=[fl[q],fl[k]]}
+ const fl=P.act?P.act.slice():[...Array(NF25).keys()];for(let k=fl.length-1;k>0;k--){const q=Math.floor(r()*(k+1));[fl[k],fl[q]]=[fl[q],fl[k]]}
  const base=G*G/(H+P.lam);let best=1e-9,bf=-1,bb=0;
  for(let t=0;t<P.mtry;t++){const j=fl[t],hg=new Float64Array(16),hh=new Float64Array(16),hc=new Float64Array(16);
   for(const i of idx){const b=X[i][j];hg[b]+=g[i];hh[b]+=hs[i];hc[b]++}
@@ -177,7 +177,7 @@ function tree(X,g,hs,idx,d,P,r){let G=0,H=0;for(const i of idx){G+=g[i];H+=hs[i]
  if(bf<0)return leaf;const Li=[],Ri=[];for(const i of idx)(X[i][bf]<=bb?Li:Ri).push(i);
  return{f:bf,b:bb,l:tree(X,g,hs,Li,d-1,P,r),r:tree(X,g,hs,Ri,d-1,P,r)}}
 const tp=(t,x)=>{while(t.f!==undefined)t=x[t.f]<=t.b?t.l:t.r;return t.v};
-function gbt(X,Y,Xv,Yv,sd,act){const r=rng(sd),n=X.length,P={lam:5,mn:20,mtry:Math.round((act?act.length:NF)*.7),act},pr=Y.reduce((a,b)=>a+b)/n,f0=Math.log(pr/(1-pr)),lr=.06;
+function gbt(X,Y,Xv,Yv,sd,act){const r=rng(sd),n=X.length,P={lam:5,mn:20,mtry:Math.round((act?act.length:NF25)*.7),act},pr=Y.reduce((a,b)=>a+b)/n,f0=Math.log(pr/(1-pr)),lr=.06;
  const F=Array(n).fill(f0),Fv=Array(Xv.length).fill(f0),T=[];let bl=1e9,bi=0;
  for(let t=0;t<120;t++){const g=[],hs=[],idx=[];for(let i=0;i<n;i++){const p=sigm(F[i]);g.push(p-Y[i]);hs.push(Math.max(p*(1-p),1e-6));if(r()<.8)idx.push(i)}
   const tr=tree(X,g,hs,idx,3,P,r);T.push(tr);for(let i=0;i<n;i++)F[i]+=lr*tp(tr,X[i]);
@@ -206,11 +206,11 @@ async function train(prog,opt){const O=Object.assign({},opt||{});if(!O.fm)O.fm=V
   const mu=Array(NF).fill(0),sd=Array(NF).fill(0);tr.forEach(i=>raw(i).forEach((x,j)=>mu[j]+=x/tr.length));
   tr.forEach(i=>raw(i).forEach((x,j)=>sd[j]+=(x-mu[j])**2/tr.length));sd.forEach((x,j)=>sd[j]=Math.sqrt(x)||1);
   const ed=edges(tr.map(raw)),XN=[],XB=[];
-  for(let i=WU;i<n;i++){const r=raw(i);XN[i]=r.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4));XB[i]=r.map((x,j)=>bin(x,ed[j]))}
+  const nm=O.act?NF:NF25,XM=[];for(let i=WU;i<n;i++){const r=raw(i);XN[i]=r.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4));XM[i]=XN[i].slice(0,nm);XB[i]=r.map((x,j)=>bin(x,ed[j]))}
   const trd=O.trw?tr.flatMap(i=>Array(Math.max(1,Math.min(3,O.trw(i,k)|0))).fill(i)):tr;
-  const Y=trd.map(lab),Yv=va.map(lab),Xb=trd.map(i=>XB[i]),Xbv=va.map(i=>XB[i]),Xn=trd.map(i=>XN[i]),Xnv=va.map(i=>XN[i]);
+  const Y=trd.map(lab),Yv=va.map(lab),Xb=trd.map(i=>XB[i]),Xbv=va.map(i=>XB[i]),Xn=trd.map(i=>XM[i]),Xnv=va.map(i=>XM[i]);
   const act=O.act?NAMES.map((q,j)=>j).filter(FMk):null,fg=gbt(Xb,Y,Xbv,Yv,5+k,act),fr=rf(Xb,Y,7+k,act),f1=mlp(Xn,Y,Xnv,Yv,1+k),f2=mlp(Xn,Y,Xnv,Yv,9+k);
-  const P={GBT:[],RF:[],MLP:[]};for(let i=WU;i<n;i++){P.GBT[i]=fg(XB[i]);P.RF[i]=fr(XB[i]);P.MLP[i]=(f1(XN[i])+f2(XN[i]))/2}
+  const P={GBT:[],RF:[],MLP:[]};for(let i=WU;i<n;i++){P.GBT[i]=fg(XB[i]);P.RF[i]=fr(XB[i]);P.MLP[i]=(f1(XM[i])+f2(XM[i]))/2}
   const ll=(q,I,Yl)=>-I.reduce((s,i,t)=>s+(Yl[t]?Math.log(P[q][i]+1e-9):Math.log(1-P[q][i]+1e-9)),0)/I.length;
   const pr=Y.reduce((x,y)=>x+y)/Y.length,pv=Yv.reduce((x,y)=>x+y)/Yv.length,llb=-(pv*Math.log(pr)+(1-pv)*Math.log(1-pr));
   const names=['GBT','RF','MLP'],lv=names.map(q=>ll(q,va,Yv));let w=lv.map(x=>Math.max(0,llb-x)),sw=w.reduce((x,y)=>x+y);
@@ -218,7 +218,7 @@ async function train(prog,opt){const O=Object.assign({},opt||{});if(!O.fm)O.fm=V
   const ens=[];for(let i=WU;i<n;i++)ens[i]=names.reduce((s,q,t)=>s+w[t]*P[q][i],0);
   const cf=platt(va.map(i=>ens[i]),Yv),cal=[];for(let i=WU;i<n;i++)cal[i]=cf(ens[i]);
   const med=NAMES.map((q,j)=>{const col=tr.map(i=>CX[i][q]).sort((x,y)=>x-y);return col[col.length>>1]});
-  const fx=raw0=>{const raw=O.fm?raw0.map((x,j)=>O.fm[j]?x:0):raw0,xb=raw.map((x,j)=>bin(x,ed[j])),xn=raw.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4)),p=[fg(xb),fr(xb),(f1(xn)+f2(xn))/2],e=names.reduce((q,nm,t)=>q+w[t]*p[t],0);return{cal:cf(e),ens:e,p}};
+  const fx=raw0=>{const raw=O.fm?raw0.map((x,j)=>O.fm[j]?x:0):raw0,xb=raw.map((x,j)=>bin(x,ed[j])),xn=raw.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4)).slice(0,nm),p=[fg(xb),fr(xb),(f1(xn)+f2(xn))/2],e=names.reduce((q,nm,t)=>q+w[t]*p[t],0);return{cal:cf(e),ens:e,p}};
   const nov=raw0=>{const zs=raw0.map((x,j)=>FMk(j)?Math.abs((x-mu[j])/sd[j]):0).sort((a,b)=>b-a);return(zs[0]+zs[1]+zs[2])/3};
   const yT=te.map(lab),up=yT.reduce((x,y)=>x+y)/yT.length,acc=(arr)=>te.filter((i,t)=>(arr[i]>.5)==!!yT[t]).length/te.length;
   const br=(arr)=>te.reduce((s,i,t)=>s+(arr[i]-yT[t])**2,0)/te.length;
@@ -325,9 +325,10 @@ function analyze(rows,H,minN){const st={};rows.filter(r=>r.call).forEach(r=>r.ke
  return Object.entries(st).filter(([,v])=>v.n>=minN).map(([q,v])=>({q,n:v.n,wr:v.w/v.n,ub:wil(v.w/v.n,v.n/H).ub})).sort((x,y)=>x.wr-y.wr)}
 
 /* ---- rolling (expanding-window) walk-forward, purged, with costs: one horizon, simplified confidence-threshold policy ---- */
+function prodFM(){try{const cf=TCFG.find(x=>x.id==CURCFG);if(cf)return cf.fm||NAMES.map(()=>true)}catch(_){}return V25FM}
 async function walkForward(k,th,prog){const H=HZ[k],n=D.length,idx=[];for(let i=WU;i<n-H;i++)idx.push(i);
  const m=idx.length,K=5,a0=Math.floor(m*.45),ed=[];for(let q=0;q<=K;q++)ed.push(a0+Math.floor(q*(m-a0)/K));
- const lab=i=>c[i+H]>c[i]?1:0,raw=i=>NAMES.map(q=>CX[i][q]),folds=[],P=[],rowsAll=[];
+ const pfm=prodFM(),lab=i=>c[i+H]>c[i]?1:0,raw=i=>NAMES.map((q,j)=>pfm[j]?CX[i][q]:0),folds=[],P=[],rowsAll=[];
  for(let f=0;f<K;f++){prog&&prog(f+1,K);await new Promise(r=>setTimeout(r,15));
   const a=ed[f],b=ed[f+1],trAll=idx.slice(0,Math.max(0,a-H)),cut=Math.floor(trAll.length*.85),fit=trAll.slice(0,cut),es=trAll.slice(cut+H),te=idx.slice(a,b);
   const mu=Array(NF).fill(0),sd=Array(NF).fill(0);fit.forEach(i=>raw(i).forEach((x,j)=>mu[j]+=x/fit.length));fit.forEach(i=>raw(i).forEach((x,j)=>sd[j]+=(x-mu[j])**2/fit.length));sd.forEach((x,j)=>sd[j]=Math.sqrt(x)||1);
@@ -630,8 +631,8 @@ const TMK='btc15_test_v1',TMON='btc15_testmode',FMB=NAMES.map(q=>!CNAMES.include
 let TESTMODE=(lsGet(TMON)??'1')!=='0',TR=null,TRUN=false,TPROG='',CURCFG='candles',EVLOG=[],TJ=[],TAUTO=false,TNF=288;
 const TCFG=[{id:'base',label:'V25 core features',fm:FMB,sp:null},{id:'candles',label:'V25 + candlestick patterns',fm:V25FM,sp:null},
  {id:'xf',label:'Core + new context features (hour, weekend, volatility clustering, 24h range, normalised trends, squeeze, price/flow correlation, absorption)',fm:FMX,sp:null,act:1},
- {id:'all',label:'All features incl. candlesticks',fm:null,sp:null,act:1},
- {id:'evolved',label:'All features, trained on recent data with recency weights',fm:null,sp:[.82,.9,.95],w:1,act:1}];
+ {id:'all',label:'All features incl. candlesticks',fm:NAMES.map(()=>true),sp:null,act:1},
+ {id:'evolved',label:'All features, trained on recent data with recency weights',fm:NAMES.map(()=>true),sp:[.82,.9,.95],w:1,act:1}];
 let PROMO=[];try{PROMO=JSON.parse(lsGet('btc15_promo')||'[]')}catch(_){}
 const tsleep=ms=>new Promise(r=>setTimeout(r,ms)),tpc=(x,d=1)=>x==null||!isFinite(x)?'–':(x*100).toFixed(d)+'%';
 const tBars=()=>D.length-(D.length&&D[D.length-1].forming?1:0);
@@ -762,12 +763,12 @@ function dataAudit(){const A=D.filter(x=>!x.forming),n=A.length,o={n,gaps:0,miss
 const BKEY='btc15_bench_v1';let BR=null,BRUN=false,BPROG='';try{BR=JSON.parse(lsGet(BKEY)||'null')}catch(_){}
 const bSlice=(rows,f)=>{const q=rows.filter(f),w=q.filter(e=>(e.p>.5)==!!e.y).length;return{n:q.length,acc:q.length?w/q.length:null}};
 async function benchRun(){if(BRUN||!M.length||BUSY)return;BRUN=true;const t0=Date.now();
- try{const n=tBars(),nT=Math.min(900,Math.floor((n-WU)*.3)),F=3,len=Math.floor(nT/F),start=n-F*len-96-5,KS=[0,2],ids=TCFG.map(c=>c.id),res={};
+ try{const n=tBars(),sig0=D[0].t+':'+n,chk=()=>{if(D[0].t+':'+tBars()!==sig0)throw new Error('the page reloaded its history while the benchmark ran. Run it again')},nT=Math.min(900,Math.floor((n-WU)*.3)),F=3,len=Math.floor(nT/F),start=n-F*len-8,KS=[0,2],ids=TCFG.map(c=>c.id),res={};
   if(n<1500)throw new Error('Need at least 1,500 bars of history (you have '+n+')');
   for(const id of ids){res[id]={};KS.forEach(k=>res[id][k]=[])}
   for(let f=0;f<F;f++){const cut=start+f*len;
    for(const cf of TCFG){BPROG='Fold '+(f+1)+'/'+F+' · training '+cf.id+' on bars before the test window…';renderBench();await tsleep(20);
-    const o=cfgOpts(cf,cut,null);o.ks=KS;const MS=await train(null,o);
+    const o=cfgOpts(cf,cut,null);o.ks=KS;const MS=await train(null,o);chk();
     MS.forEach(m=>{const k=HZ.indexOf(m.H);for(let i=cut;i<cut+len&&i+m.H<n;i++){const raw=NAMES.map(q=>CX[i][q]),r=m.fx(raw);res[cf.id][k].push({i,p:r.cal,y:c[i+m.H]>c[i]?1:0,nov:m.nov(raw),x:CX[i]})}})}}
   const out={at:Date.now(),bars:n,test:F*len,folds:F,secs:Math.round((Date.now()-t0)/1e3),cfg:{},verdict:{}};
   const llf=(p,y)=>{p=clamp(p,.001,.999);return-(y?Math.log(p):Math.log(1-p))};
