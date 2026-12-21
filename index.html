@@ -627,7 +627,7 @@ function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1};if(cf.from)o.fro
 function selScore(MS,n){let s=0,N=0,acc=0;const per=[];MS.forEach((m,k)=>{const H=m.H,mm=n-H-WU,g=Math.floor(mm*.95);let l=0,q=0,a=0;for(let i=WU+g+H;i<n-H;i++){const p=clamp(m.cal[i],.001,.999),y=c[i+H]>c[i];l-=y?Math.log(p):Math.log(1-p);q++;if((p>.5)==y)a++}per.push(q?l/q:null);if(q){s+=l/q;N++;acc+=a/q}});return{ll:N?s/N:9,acc:N?acc/N:0,per}}
 async function evolve(n,mis,champ,say){const R=[];for(const cf of TCFG){say&&say(cf);await tsleep(10);let MS;try{MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}catch(e){console.error('candidate '+cf.id+' failed: '+e.message)}}
  if(!R.length)throw new Error('no candidate trained')
- let best=R.reduce((a,b)=>b.sc.ll<a.sc.ll?b:a);const ch=R.find(r=>r.c.id==champ);if(ch&&ch!==best&&ch.sc.ll-best.sc.ll<.001)best=ch;best.MS.forEach(m=>m.selTouched=true);return{best,R}}
+ let best=R.reduce((a,b)=>b.sc.ll<a.sc.ll?b:a);const bsr=R.find(r=>r.c.id=='base');if(bsr&&best!==bsr&&bsr.sc.ll-best.sc.ll<.004)best=bsr;const ch=R.find(r=>r.c.id==champ);if(ch&&ch!==best&&ch.sc.ll-best.sc.ll<.004)best=ch;best.MS.forEach(m=>m.selTouched=true);return{best,R}}
 function tMis(rows,th){const s=new Set();rows.forEach(e=>{if(e.y==null)return;const p=e.p!=null?e.p:e.pe,ps=Math.max(p,1-p);if(ps>=th&&(p>.5)!=!!e.y)s.add(e.k+'|'+(e.t!=null?e.t:D[e.i].t))});return s}
 /* used by start(): evolve when test mode is on, plain training otherwise */
 async function trainAuto(prog){if(!TESTMODE){CURCFG='candles';return train(prog)}
@@ -642,7 +642,7 @@ function fitOR(rows,W=200,lam=4,lamb=10){const r=rows.slice(-W);if(r.length<60)r
  for(let it=0;it<25;it++){let ga=lam*(a-1),gb=lamb*b,haa=lam,hab=0,hbb=lamb;for(let i=0;i<z.length;i++){const p=sigm(a*z[i]+b),w=p*(1-p),e=p-y[i];ga+=e*z[i];gb+=e;haa+=w*z[i]*z[i];hab+=w*z[i];hbb+=w}
   const det=haa*hbb-hab*hab||1e-9;a-=(hbb*ga-hab*gb)/det;b-=(haa*gb-hab*ga)/det;a=clamp(a,-3,3);b=clamp(b,-1.5,1.5)}return{a,b,n:z.length}}
 const adjWith=(q,p)=>q&&q.n>=60?sigm(q.a*lg(clamp(p,.001,.999))+q.b):p,adjP=(k,p)=>adjWith(RC[k],p);
-function refreshRC(){const J=tjLoad().filter(e=>e.y!=null);for(let k=0;k<5;k++){const rows=[];if(TR)TR.recs.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr,y:e.y,t:e.t}));J.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr!=null?e.pr:e.p,y:e.y,t:e.t}));rows.sort((x,y)=>x.t-y.t);RC[k]=fitOR(rows);if(k>=2)RC[k].a=clamp(RC[k].a,.2,1.2)}}
+function refreshRC(){const J=tjLoad().filter(e=>e.y!=null);for(let k=0;k<5;k++){const rows=[];if(TR)TR.recs.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr,y:e.y,t:e.t}));J.filter(e=>e.k==k).forEach(e=>rows.push({pr:e.pr!=null?e.pr:e.p,y:e.y,t:e.t}));rows.sort((x,y)=>x.t-y.t);RC[k]=fitOR(rows);if(k>=2){RC[k].a=clamp(RC[k].a,.2,k>=3?1:1.2);RC[k].b=clamp(RC[k].b,k>=3?-.15:-.3,k>=3?.15:.3)}}}
 function tjLoad(){try{return JSON.parse(localStorage.getItem(TMK)||'[]')}catch(_){return[]}}function tjSave(){try{localStorage.setItem(TMK,JSON.stringify(TJ.slice(-6000)))}catch(_){}}
 function testLive(){TJ=tjLoad();const idx=new Map(D.map((x,i)=>[x.t,i])),n=D.length;
  TJ.forEach(e=>{if(e.y==null){const j=idx.get(e.t);if(j!==undefined&&j+e.H<n)e.y=c[j+e.H]>c[j]?1:0}});
