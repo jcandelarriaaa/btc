@@ -67,6 +67,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
  <div id="wout"></div></div>
 <div class="card" id="why"></div>
 <div class="card" id="tm"></div>
+<div class="card" id="bench"></div>
 <div class="card" id="sb"></div>
 <div class="card" id="intel"></div>
 <div class="card" id="srcs"></div>
@@ -95,7 +96,7 @@ details{margin-top:8px}summary{cursor:pointer;font-size:13px;color:var(--ac)}.do
  <p class="note"><b>Live data:</b> this page cannot call exchange APIs itself. <code>btc_live.py</code> (run on your computer) pulls Binance, Coinbase, Bybit, OKX, CoinGlass and a liquidation stream, serves this same dashboard at http://localhost:8765 and feeds the 15-minute window card. TradingView has no public data API, so its optional technical-analysis summary uses an unofficial endpoint and is off by default. <b>What this page cannot do:</b> it retrains from scratch each time you load data, so it cannot keep a production model, compare a new model against it, or retrain on a schedule. That is what <code>btc_engine.py</code> does (champion/challenger registry, 15-minute journal, degradation alerts). Run it, then load its <code>report.json</code> here. Real XGBoost, LightGBM and an LSTM live in that script; this page uses its own gradient-boosted trees, random forest and neural net. Simulated data is a near-random walk, so WAIT is the correct answer there. Not financial advice.</p>
 </div>
 <script>
-const CNAMES=['cb','cu','cl','cEng','cPin','cStar','c3','cIn','cDoji','cRun'],NAMES=['r1','r4','r16','r96','rsi','macd','atrp','vpct','pb','bbw','vwap','d50','ts','acc','vz','f20','f5','cs','dv','ds','dr','dz','sz','bo','sw','mtf','ls',...CNAMES],NF=NAMES.length,WU=350,HZ=[1,2,4,16,96],NM=['15m','30m','1h','4h','24h'];
+const CNAMES=['cb','cu','cl','cEng','cPin','cStar','c3','cIn','cDoji','cRun'],XNAMES=['hs','hc','wk','hv','vv','rp','n16','n96','sq','pvc','ab'],NAMES=['r1','r4','r16','r96','rsi','macd','atrp','vpct','pb','bbw','vwap','d50','ts','acc','vz','f20','f5','cs','dv','ds','dr','dz','sz','bo','sw','mtf','ls',...CNAMES,...XNAMES],NF=NAMES.length,V25FM=NAMES.map(q=>!XNAMES.includes(q)),WU=350,HZ=[1,2,4,16,96],NM=['15m','30m','1h','4h','24h'];
 let LABF=null,D=[],SRC='sim',c,h,l,o,v,atr,E,cvd,bu,Z,PV,CX=[],M=[],L=0,LB=0,sel=0,seed=7;
 const sgn=x=>x>0?1:x<0?-1:0,clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),sigm=z=>1/(1+Math.exp(-z)),lg=p=>Math.log((p+1e-6)/(1-p+1e-6));
 function rng(s){return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296}}
@@ -120,6 +121,7 @@ function prep(){const n=D.length;LC={};EDC={};
  for(let j=1;j<n-4;j++){const a=atr[j],body=Math.abs(c[j]-o[j])<.8*a;let t=0;
   if(body&&c[j+3]-c[j]>2*a)t=1;else if(body&&c[j]-c[j+3]>2*a)t=-1;
   if(t&&j-lz[t]>5){lz[t]=j;const z={t,lo:l[j],hi:h[j],cf:j+3,mit:1e9};for(let k=z.cf+1;k<n;k++)if(t>0?c[k]<z.lo:c[k]>z.hi){z.mit=k;break}Z.push(z)}}
+ LR=[0];for(let j=1;j<n;j++)LR.push(Math.log(c[j]/c[j-1]));FLR=D.map((x,j)=>v[j]>0?(2*bu[j]-v[j])/v[j]:0);BBW=[];for(let j=0;j<n;j++){if(j<19){BBW.push(0);continue}let m=0,s2=0;for(let k=j-19;k<=j;k++)m+=c[k]/20;for(let k=j-19;k<=j;k++)s2+=(c[k]-m)**2/20;BBW.push(4*Math.sqrt(s2)/m)}
  CX=[];for(let i=0;i<n;i++)CX.push(i<WU?null:ctx(i));L=n-1;LB=L;wsvBuild()}
 function srl(i){const px=c[i],s=[],r=[];for(const[j,p]of PV){if(j+3>i)break;if(j>=i-300)(p<px?s:r).push(p)}return{s,r}}
 function clus(arr,a){arr=[...arr].sort((x,y)=>x-y);const g=[];for(const p of arr){const q=g[g.length-1];if(q&&p-q.last<.3*a){q.sum+=p;q.k++;q.last=p}else g.push({sum:p,k:1,last:p})}return g.map(q=>({p:q.sum/q.k,k:q.k}))}
@@ -151,6 +153,14 @@ function ctx(i){const px=c[i],a=atr[i],x={};
   x.c3=c[i]>o[i]&&sol(i)&&sol(i-1)&&c[i-2]>o[i-2]?1:c[i]<o[i]&&cro(i)&&cro(i-1)&&c[i-2]<o[i-2]?-1:0;
   x.cIn=h[i]<=h[i-1]&&l[i]>=l[i-1]?1:0;x.cDoji=ba<.1*rg?1:0;
   let run=0;const d0=c[i]>=o[i]?1:-1;for(let k=i;k>i-6&&(c[k]>=o[k]?1:-1)==d0;k--)run++;x.cRun=d0*run}
+ {const tt=D[i].t,hr=(tt/36e5)%24,dw=(Math.floor(tt/864e5)+4)%7;x.hs=Math.sin(6.2832*hr/24);x.hc=Math.cos(6.2832*hr/24);x.wk=dw==0||dw==6?1:0;
+  let s8=0,s96=0,ab=0;for(let k=i-7;k<=i;k++)s8+=LR[k]*LR[k];for(let k=i-95;k<=i;k++)s96+=LR[k]*LR[k];x.hv=Math.log(((s8/8)||1e-12)/((s96/96)||1e-12))/2;
+  let am=0;for(let k=i-23;k<=i;k++)am+=Math.abs(LR[k])/24;let av=0;for(let k=i-23;k<=i;k++)av+=(Math.abs(LR[k])-am)**2/24;x.vv=am?Math.sqrt(av)/am:0;
+  let hi96=-1e18,lo96=1e18;for(let k=i-95;k<=i;k++){hi96=Math.max(hi96,h[k]);lo96=Math.min(lo96,l[k])}x.rp=(px-lo96)/((hi96-lo96)||1e-9)-.5;
+  x.n16=(c[i]-c[i-16])/(a*4);x.n96=(c[i]-c[i-96])/(a*9.8);
+  let sq=0;for(let k=i-299;k<=i;k++)if(BBW[k]<=BBW[i])sq++;x.sq=sq/300;
+  let mr=0,mf=0;for(let k=i-19;k<=i;k++){mr+=LR[k]/20;mf+=FLR[k]/20}let sxy=0,sxx=0,syy=0;for(let k=i-19;k<=i;k++){const dx=LR[k]-mr,dy=FLR[k]-mf;sxy+=dx*dy;sxx+=dx*dx;syy+=dy*dy}x.pvc=sxx&&syy?sxy/Math.sqrt(sxx*syy):0;
+  x.ab=x.f5*(1-Math.min(1,Math.abs(c[i]-o[i])/a))*clamp(x.vz,0,4)}
  let ls=0;if(D[i].n){let mz=0,sz=0;for(let k=i-19;k<=i;k++)mz+=v[k]/D[k].n/20;for(let k=i-19;k<=i;k++)sz+=(v[k]/D[k].n-mz)**2/20;ls=(v[i]/D[i].n-mz)/(Math.sqrt(sz)||1)}x.ls=ls;
  return x}
 /* ---- trees / models ---- */
@@ -158,7 +168,7 @@ function edges(X){const e=[];for(let j=0;j<NF;j++){const col=X.map(r=>r[j]).sort
 const bin=(x,e)=>{let b=0;while(b<e.length&&x>e[b])b++;return b};
 function tree(X,g,hs,idx,d,P,r){let G=0,H=0;for(const i of idx){G+=g[i];H+=hs[i]}
  const leaf={v:-G/(H+P.lam)};if(d==0||idx.length<2*P.mn)return leaf;
- const fl=[...Array(NF).keys()];for(let k=NF-1;k>0;k--){const q=Math.floor(r()*(k+1));[fl[k],fl[q]]=[fl[q],fl[k]]}
+ const fl=P.act?P.act.slice():[...Array(NF).keys()];for(let k=fl.length-1;k>0;k--){const q=Math.floor(r()*(k+1));[fl[k],fl[q]]=[fl[q],fl[k]]}
  const base=G*G/(H+P.lam);let best=1e-9,bf=-1,bb=0;
  for(let t=0;t<P.mtry;t++){const j=fl[t],hg=new Float64Array(16),hh=new Float64Array(16),hc=new Float64Array(16);
   for(const i of idx){const b=X[i][j];hg[b]+=g[i];hh[b]+=hs[i];hc[b]++}
@@ -167,14 +177,14 @@ function tree(X,g,hs,idx,d,P,r){let G=0,H=0;for(const i of idx){G+=g[i];H+=hs[i]
  if(bf<0)return leaf;const Li=[],Ri=[];for(const i of idx)(X[i][bf]<=bb?Li:Ri).push(i);
  return{f:bf,b:bb,l:tree(X,g,hs,Li,d-1,P,r),r:tree(X,g,hs,Ri,d-1,P,r)}}
 const tp=(t,x)=>{while(t.f!==undefined)t=x[t.f]<=t.b?t.l:t.r;return t.v};
-function gbt(X,Y,Xv,Yv,sd){const r=rng(sd),n=X.length,P={lam:5,mn:20,mtry:Math.round(NF*.7)},pr=Y.reduce((a,b)=>a+b)/n,f0=Math.log(pr/(1-pr)),lr=.06;
+function gbt(X,Y,Xv,Yv,sd,act){const r=rng(sd),n=X.length,P={lam:5,mn:20,mtry:Math.round((act?act.length:NF)*.7),act},pr=Y.reduce((a,b)=>a+b)/n,f0=Math.log(pr/(1-pr)),lr=.06;
  const F=Array(n).fill(f0),Fv=Array(Xv.length).fill(f0),T=[];let bl=1e9,bi=0;
  for(let t=0;t<120;t++){const g=[],hs=[],idx=[];for(let i=0;i<n;i++){const p=sigm(F[i]);g.push(p-Y[i]);hs.push(Math.max(p*(1-p),1e-6));if(r()<.8)idx.push(i)}
   const tr=tree(X,g,hs,idx,3,P,r);T.push(tr);for(let i=0;i<n;i++)F[i]+=lr*tp(tr,X[i]);
   let ls=0;for(let i=0;i<Xv.length;i++){Fv[i]+=lr*tp(tr,Xv[i]);const p=sigm(Fv[i]);ls-=Yv[i]?Math.log(p+1e-9):Math.log(1-p+1e-9)}ls/=Xv.length;
   if(ls<bl){bl=ls;bi=t}else if(t-bi>15)break}
  const K=T.slice(0,bi+1);return x=>sigm(f0+lr*K.reduce((s,t)=>s+tp(t,x),0))}
-function rf(X,Y,sd){const r=rng(sd),n=X.length,T=[],P={lam:1,mn:15,mtry:6},g=Y.map(y=>.5-y),hs=Array(n).fill(1);
+function rf(X,Y,sd,act){const r=rng(sd),n=X.length,T=[],P={lam:1,mn:15,mtry:act?Math.max(4,Math.round(Math.sqrt(act.length))):6,act},g=Y.map(y=>.5-y),hs=Array(n).fill(1);
  for(let t=0;t<60;t++){const idx=[];for(let i=0;i<n;i++)idx.push(Math.floor(r()*n));T.push(tree(X,g,hs,idx,6,P,r))}
  return x=>clamp(.5+T.reduce((s,t)=>s+tp(t,x),0)/T.length,.01,.99)}
 function mlp(X,Y,Xv,Yv,sd){const r=rng(sd),d=X[0].length,H=10;
@@ -189,8 +199,8 @@ function mlp(X,Y,Xv,Yv,sd){const r=rng(sd),d=X[0].length,H=10;
   if(ls<bl){bl=ls;pat=0;best=JSON.stringify([W,B,V,c0])}else if(++pat>7)break}
  const[W2,B2,V2,c2]=JSON.parse(best);return x=>fw(x,W2,B2,V2,c2)[1]}
 function platt(p,y){let a=1,b=0;const z=p.map(lg);for(let it=0;it<300;it++){let ga=0,gb=0;z.forEach((t,i)=>{const q=sigm(a*t+b)-y[i];ga+=q*t;gb+=q});a-=2*ga/z.length;b-=2*gb/z.length}return x=>sigm(a*lg(x)+b)}
-async function train(prog,opt){const O=opt||{},n=O.n||D.length,MM=[],SP=O.sp||[.5,.65,.8],FMk=j=>!O.fm||O.fm[j];
- for(let k=0;k<5;k++){prog&&prog(k);await new Promise(r=>setTimeout(r,15));const H=HZ[k];
+async function train(prog,opt){const O=Object.assign({},opt||{});if(!O.fm)O.fm=V25FM;const n=O.n||D.length,MM=[],SP=O.sp||[.5,.65,.8],FMk=j=>!O.fm||O.fm[j];
+ for(let k=0;k<5;k++){if(O.ks&&!O.ks.includes(k))continue;prog&&prog(k);await new Promise(r=>setTimeout(r,15));const H=HZ[k];
   const idx=[];for(let i=Math.max(WU,O.from||0);i<n-H;i++)idx.push(i);const m=idx.length,a=Math.floor(m*SP[0]),b=Math.floor(m*SP[1]),g=Math.floor(m*SP[2]);
   const tr=idx.slice(0,a),va=idx.slice(a+H,b),ga=idx.slice(b+H,g),te=idx.slice(g+H),lab=i=>typeof LABF==='function'?LABF(i,H):c[i+H]>c[i]?1:0,raw=i=>NAMES.map((q,j)=>FMk(j)?CX[i][q]:0);
   const mu=Array(NF).fill(0),sd=Array(NF).fill(0);tr.forEach(i=>raw(i).forEach((x,j)=>mu[j]+=x/tr.length));
@@ -199,7 +209,7 @@ async function train(prog,opt){const O=opt||{},n=O.n||D.length,MM=[],SP=O.sp||[.
   for(let i=WU;i<n;i++){const r=raw(i);XN[i]=r.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4));XB[i]=r.map((x,j)=>bin(x,ed[j]))}
   const trd=O.trw?tr.flatMap(i=>Array(Math.max(1,Math.min(3,O.trw(i,k)|0))).fill(i)):tr;
   const Y=trd.map(lab),Yv=va.map(lab),Xb=trd.map(i=>XB[i]),Xbv=va.map(i=>XB[i]),Xn=trd.map(i=>XN[i]),Xnv=va.map(i=>XN[i]);
-  const fg=gbt(Xb,Y,Xbv,Yv,5+k),fr=rf(Xb,Y,7+k),f1=mlp(Xn,Y,Xnv,Yv,1+k),f2=mlp(Xn,Y,Xnv,Yv,9+k);
+  const act=O.act?NAMES.map((q,j)=>j).filter(FMk):null,fg=gbt(Xb,Y,Xbv,Yv,5+k,act),fr=rf(Xb,Y,7+k,act),f1=mlp(Xn,Y,Xnv,Yv,1+k),f2=mlp(Xn,Y,Xnv,Yv,9+k);
   const P={GBT:[],RF:[],MLP:[]};for(let i=WU;i<n;i++){P.GBT[i]=fg(XB[i]);P.RF[i]=fr(XB[i]);P.MLP[i]=(f1(XN[i])+f2(XN[i]))/2}
   const ll=(q,I,Yl)=>-I.reduce((s,i,t)=>s+(Yl[t]?Math.log(P[q][i]+1e-9):Math.log(1-P[q][i]+1e-9)),0)/I.length;
   const pr=Y.reduce((x,y)=>x+y)/Y.length,pv=Yv.reduce((x,y)=>x+y)/Yv.length,llb=-(pv*Math.log(pr)+(1-pv)*Math.log(1-pr));
@@ -209,13 +219,14 @@ async function train(prog,opt){const O=opt||{},n=O.n||D.length,MM=[],SP=O.sp||[.
   const cf=platt(va.map(i=>ens[i]),Yv),cal=[];for(let i=WU;i<n;i++)cal[i]=cf(ens[i]);
   const med=NAMES.map((q,j)=>{const col=tr.map(i=>CX[i][q]).sort((x,y)=>x-y);return col[col.length>>1]});
   const fx=raw0=>{const raw=O.fm?raw0.map((x,j)=>O.fm[j]?x:0):raw0,xb=raw.map((x,j)=>bin(x,ed[j])),xn=raw.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4)),p=[fg(xb),fr(xb),(f1(xn)+f2(xn))/2],e=names.reduce((q,nm,t)=>q+w[t]*p[t],0);return{cal:cf(e),ens:e,p}};
+  const nov=raw0=>{const zs=raw0.map((x,j)=>FMk(j)?Math.abs((x-mu[j])/sd[j]):0).sort((a,b)=>b-a);return(zs[0]+zs[1]+zs[2])/3};
   const yT=te.map(lab),up=yT.reduce((x,y)=>x+y)/yT.length,acc=(arr)=>te.filter((i,t)=>(arr[i]>.5)==!!yT[t]).length/te.length;
   const br=(arr)=>te.reduce((s,i,t)=>s+(arr[i]-yT[t])**2,0)/te.length;
   const rel=[[.5,.53],[.53,.56],[.56,.6],[.6,1.01]].map(([lo,hi])=>{let nn=0,ht=0;te.forEach((i,t)=>{const p=cal[i],ps=Math.max(p,1-p);if(ps>=lo&&ps<hi){nn++;if((p>.5)==!!yT[t])ht++}});return{lo,hi,n:nn,hit:nn?ht/nn:null}});
   let mU=0,nU=0,mD=0,nD=0;tr.concat(va).forEach(i=>{const rt=c[i+H]/c[i]-1;rt>0?(mU+=rt,nU++):(mD+=rt,nD++)});
   const mabs=tr.reduce((q,i)=>q+Math.abs(c[i+H]/c[i]-1),0)/tr.length;
-  MM.push({H,fm:O.fm||null,P,ens,cal,fx,med,te,va,ga,mabs,yT,w,lv,llb,noEdge,names,accM:names.map(q=>acc(P[q])),accE:acc(ens),accC:acc(cal),brE:br(ens),brC:br(cal),base:Math.max(up,1-up),rel,muUp:nU?mU/nU:.001,muDn:nD?mD/nD:-.001,nva:va.length,nga:ga.length,nte:te.length})}if(O.sink)return MM;M=MM;return MM}
-let EDC={},LC={},EX={'1m':null,'5m':null},LOG=[],BL=[];
+  MM.push({H,fm:O.fm||null,P,ens,cal,fx,nov,med,te,va,ga,mabs,yT,w,lv,llb,noEdge,names,accM:names.map(q=>acc(P[q])),accE:acc(ens),accC:acc(cal),brE:br(ens),brC:br(cal),base:Math.max(up,1-up),rel,muUp:nU?mU/nU:.001,muDn:nD?mD/nD:-.001,nva:va.length,nga:ga.length,nte:te.length})}if(O.sink)return MM;M=MM;return MM}
+let LR=[],FLR=[],BBW=[],EDC={},LC={},EX={'1m':null,'5m':null},LOG=[],BL=[];
 const TFS=['1m','5m','15m','1h','4h'],TW=[.5,.75,1,1.25,1.5],RK=['F','C','B','A','A+'];
 const wil=(p,ne)=>{const z=1.28;ne=Math.max(1,ne);const mid=p+z*z/(2*ne),dd=z*Math.sqrt(p*(1-p)/ne+z*z/(4*ne*ne)),dn=1+z*z/ne;return{lb:(mid-dd)/dn,ub:(mid+dd)/dn}};
 function edge(m,th,set){const key=m.H+'|'+th+'|'+set;if(EDC[key])return EDC[key];let n=0,hit=0;
@@ -516,7 +527,7 @@ function volAt(i){if(!VOLM)return null;const f=VOLM.fv(i),lp=f.reduce((s,x,j)=>s
 
 /* ---- AI explanation: counterfactual attribution of the ensemble. Each family of features is replaced by its typical (training-median) value and the
        probability is re-computed; the drop is that family's contribution. It explains the MODEL, not the market. ---- */
-const FAMS={'Momentum':['r1','r4','r16','r96','rsi','macd','acc'],'Trend':['d50','ts','mtf'],'Volatility':['atrp','vpct','bbw'],'Order flow & volume':['f20','f5','cs','dv','vz','ls'],'Levels & zones':['ds','dr','dz','sz','pb','vwap'],'Structure (breakout / sweep)':['bo','sw'],'Candlestick patterns':CNAMES};
+const FAMS={'Momentum':['r1','r4','r16','r96','rsi','macd','acc'],'Trend':['d50','ts','mtf'],'Volatility':['atrp','vpct','bbw'],'Order flow & volume':['f20','f5','cs','dv','vz','ls'],'Levels & zones':['ds','dr','dz','sz','pb','vwap'],'Structure (breakout / sweep)':['bo','sw'],'Candlestick patterns':CNAMES,'Context, volatility & seasonality':XNAMES};
 function fdesc(q,x){const f=(v,d=2)=>v.toFixed(d),s=(v,a,b)=>v>a?b[0]:v<-a?b[1]:b[2];
  return({r1:()=>`last bar ${x>=0?'+':''}${f(x*1e4,0)} bps`,r4:()=>`1h return ${x>=0?'+':''}${f(x*100)}%`,r16:()=>`4h return ${x>=0?'+':''}${f(x*100)}%`,r96:()=>`24h return ${x>=0?'+':''}${f(x*100)}%`,rsi:()=>`RSI ${f(x,0)} (${x<30?'oversold':x>70?'overbought':'neutral'})`,macd:()=>`MACD ${x>=0?'above':'below'} its slow line`,
   atrp:()=>`volatility ${f(x*1e4,0)} bps/bar`,vpct:()=>`volatility at the ${f(x*100,0)}th percentile`,pb:()=>`price at ${f(x*100,0)}% of its Bollinger band`,bbw:()=>`Bollinger width ${f(x*100)}%`,vwap:()=>`price ${f(Math.abs(x))} ATR ${x>=0?'above':'below'} VWAP`,d50:()=>`price ${f(Math.abs(x))} ATR ${x>=0?'above':'below'} EMA50`,
@@ -615,17 +626,21 @@ function intelCtx(side,px){const pro=[],con=[],al=[],t=detAt(LB,px);if(!t)return
    3) Evolution: at every retrain three configurations compete (core features / + candlestick patterns / + recent-heavy split with mistake and recency
       weighting). The winner is chosen on a held-out slice; a challenger must win by a margin to dethrone the champion.
    Nothing here makes a coin-flip market predictable: it measures honestly whether anything is learnable. */
-const TMK='btc15_test_v1',TMON='btc15_testmode',FMB=NAMES.map(q=>!CNAMES.includes(q));
+const TMK='btc15_test_v1',TMON='btc15_testmode',FMB=NAMES.map(q=>!CNAMES.includes(q)&&!XNAMES.includes(q)),FMX=NAMES.map(q=>!CNAMES.includes(q));
 let TESTMODE=(lsGet(TMON)??'1')!=='0',TR=null,TRUN=false,TPROG='',CURCFG='candles',EVLOG=[],TJ=[],TAUTO=false,TNF=288;
-const TCFG=[{id:'base',label:'Core features',fm:FMB,sp:null},{id:'candles',label:'+ candlestick patterns',fm:null,sp:null},{id:'recent',label:'+ candles, trained only on the last ~20 days (fast adaptation)',fm:null,sp:[.7,.8,.9],from:'recent',w:1},
- {id:'evolved',label:'+ candles, trained on the most recent data, mistake & recency weights',fm:null,sp:[.82,.9,.95],w:1}];
+const TCFG=[{id:'base',label:'V25 core features',fm:FMB,sp:null},{id:'candles',label:'V25 + candlestick patterns',fm:V25FM,sp:null},
+ {id:'xf',label:'Core + new context features (hour, weekend, volatility clustering, 24h range, normalised trends, squeeze, price/flow correlation, absorption)',fm:FMX,sp:null,act:1},
+ {id:'all',label:'All features incl. candlesticks',fm:null,sp:null,act:1},
+ {id:'evolved',label:'All features, trained on recent data with recency weights',fm:null,sp:[.82,.9,.95],w:1,act:1}];
+let PROMO=[];try{PROMO=JSON.parse(lsGet('btc15_promo')||'[]')}catch(_){}
 const tsleep=ms=>new Promise(r=>setTimeout(r,ms)),tpc=(x,d=1)=>x==null||!isFinite(x)?'–':(x*100).toFixed(d)+'%';
 const tBars=()=>D.length-(D.length&&D[D.length-1].forming?1:0);
 function tWil(k,n){if(!n)return[0,1];const z=1.96,p=k/n,d=1+z*z/n,c0=(p+z*z/(2*n))/d,w=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/d;return[c0-w,c0+w]}
-function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1};if(cf.from)o.from=Math.max(WU,n-2000);if(cf.w){const rt=cf.from?o.from+(n-o.from)*.75*.65:WU+(n-WU)*.82*.65;o.trw=(i,k)=>1+(i>rt?1:0)+(mis&&mis.has(k+'|'+D[i].t)?1:0)}return o}
+function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1,act:cf.act};if(cf.from)o.from=Math.max(WU,n-2000);if(cf.w){const rt=cf.from?o.from+(n-o.from)*.75*.65:WU+(n-WU)*.82*.65;o.trw=(i,k)=>1+(i>rt?1:0)+(mis&&mis.has(k+'|'+D[i].t)?1:0)}return o}
 /* held-out selection slice: the last 10% of rows, unseen by the fit of every configuration */
 function selScore(MS,n){let s=0,N=0,acc=0;const per=[];MS.forEach((m,k)=>{const H=m.H,mm=n-H-WU,g=Math.floor(mm*.95);let l=0,q=0,a=0;for(let i=WU+g+H;i<n-H;i++){const p=clamp(m.cal[i],.001,.999),y=c[i+H]>c[i];l-=y?Math.log(p):Math.log(1-p);q++;if((p>.5)==y)a++}per.push(q?l/q:null);if(q){s+=l/q;N++;acc+=a/q}});return{ll:N?s/N:9,acc:N?acc/N:0,per}}
-async function evolve(n,mis,champ,say){const R=[];for(const cf of TCFG){say&&say(cf);await tsleep(10);let MS;try{MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}catch(e){console.error('candidate '+cf.id+' failed: '+e.message)}}
+const TLIVE=()=>TCFG.filter(cf=>cf.id=='base'||cf.id=='candles'||PROMO.includes(cf.id));
+async function evolve(n,mis,champ,say){const R=[];for(const cf of TLIVE()){say&&say(cf);await tsleep(10);let MS;try{MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}catch(e){console.error('candidate '+cf.id+' failed: '+e.message)}}
  if(!R.length)throw new Error('no candidate trained')
  let best=R.reduce((a,b)=>b.sc.ll<a.sc.ll?b:a);const bsr=R.find(r=>r.c.id=='base');if(bsr&&best!==bsr&&bsr.sc.ll-best.sc.ll<.004)best=bsr;const ch=R.find(r=>r.c.id==champ);if(ch&&ch!==best&&ch.sc.ll-best.sc.ll<.004)best=ch;best.MS.forEach(m=>m.selTouched=true);return{best,R}}
 function tMis(rows,th){const s=new Set();rows.forEach(e=>{if(e.y==null)return;const p=e.p!=null?e.p:e.pe,ps=Math.max(p,1-p);if(ps>=th&&(p>.5)!=!!e.y)s.add(e.k+'|'+(e.t!=null?e.t:D[e.i].t))});return s}
@@ -633,7 +648,7 @@ function tMis(rows,th){const s=new Set();rows.forEach(e=>{if(e.y==null)return;co
 async function trainAuto(prog){if(!TESTMODE){CURCFG='candles';return train(prog)}
  try{return await trainEvolve()}catch(e){console.error('evolution failed, plain training instead: '+e.message);CURCFG='candles';return train(prog)}}
 async function trainEvolve(){const n=D.length,th=Math.max(.55,+($('th')&&$('th').value||.55)),mis=tMis(TJ.concat(TR?TR.recs.map(e=>({...e,p:e.pe})):[]),th);let j=0;
- const ev=await evolve(n,mis,CURCFG,cf=>{$('st').textContent='Evolving: training candidate '+(++j)+'/'+TCFG.length+' ('+cf.id+')…'});M=ev.best.MS;CURCFG=ev.best.c.id;
+ const ev=await evolve(n,mis,CURCFG,cf=>{$('st').textContent='Evolving: training candidate '+(++j)+'/'+TLIVE().length+' ('+cf.id+')…'});M=ev.best.MS;CURCFG=ev.best.c.id;
  EVLOG.push({t:Date.now(),bars:n,champ:CURCFG,mis:mis.size,sc:ev.R.map(r=>({id:r.c.id,ll:r.sc.ll,acc:r.sc.acc}))});if(EVLOG.length>30)EVLOG.shift()}
 /* ONLINE RECALIBRATION: a small, fast-learning layer on top of the retrained models. It fits p' = sigmoid(a*logit(p)+b) on the most recent RESOLVED
    forward predictions (ridge-pulled toward a=1,b=0), so if the market regime flips and the model starts being systematically wrong, the slope shrinks or turns negative. */
@@ -699,12 +714,13 @@ function tReport(){const J=(TJ.length?TJ:tjLoad()),res=J.filter(e=>e.y!=null),L=
  L.push('15m calibration (stated confidence -> actual hit): '+B.map(([a,b])=>{const q=r0.filter(e=>{const m=Math.max(e.p,1-e.p);return m>=a&&m<b});return Math.round(a*100)+'-'+Math.min(100,Math.round(b*100))+'%: '+pc1(q.filter(e=>(e.p>.5)==!!e.y).length,q.length)}).join(' ; '));
  const gs={};r0.forEach(e=>{const g=e.g||'?';(gs[g]=gs[g]||[0,0]);gs[g][1]++;if((e.p>.5)==!!e.y)gs[g][0]++});L.push('15m by signal grade: '+Object.keys(gs).sort().map(g=>g+' '+pc1(gs[g][0],gs[g][1])).join(' ; '));
  const hb={};r0.forEach(e=>{const h=Math.floor(new Date(e.t).getUTCHours()/6)*6;(hb[h]=hb[h]||[0,0]);hb[h][1]++;if((e.p>.5)==!!e.y)hb[h][0]++});L.push('15m by UTC 6h block: '+Object.keys(hb).map(h=>h+'h '+pc1(hb[h][0],hb[h][1])).join(' ; '));
+ try{const A=dataAudit();L.push('data quality '+Math.round(A.score)+'/100 ('+A.n+' bars, '+A.span+' days, missing '+A.missing+', dups '+A.dups+', flat '+A.flat+', invalid '+A.bad+') | in charge: '+(PROMO.length?PROMO.join('+'):'V25 baseline'));if(BR){L.push('BENCHMARK '+new Date(BR.at).toISOString().slice(0,16)+' ('+BR.test+' oos bars): '+TCFG.map(cf=>{const a=BR.cfg[cf.id][0],b=BR.cfg[cf.id][2];return cf.id+' 15m '+(a.acc*100).toFixed(1)+'% ll '+a.ll.toFixed(4)+' z '+a.z.toFixed(1)+' | 1h '+(b.acc*100).toFixed(1)+'% z '+b.z.toFixed(1)+' -> '+(BR.verdict[cf.id]||'baseline')}).join(' ; '));L.push('V25 slices: '+Object.values(BR.slices).map(a=>a.map(([n2,s])=>n2+' '+(s.acc==null?'n/a':(s.acc*100).toFixed(0)+'%')+' n'+s.n).join(', ')).join(' ; '))}}catch(_){}
  {const ln=learnedNeed();L.push('learned gate: '+(ln?'min confidence '+Math.round(ln.t*100)+'% (hit '+(ln.p*100).toFixed(1)+'%, lower bound '+(ln.lb*100).toFixed(1)+'%, n='+ln.n+')':'none yet (no confidence level has been reliably above 50%)'))}
  try{const T=sbTally(SBL);L.push('scoreboard ending calls: '+T.end.w+'W '+T.end.l+'L late '+T.end.late+' none '+T.end.none+' | scalp: '+T.scalp.w+'W '+T.scalp.l+'L '+T.scalp.t+' timeout | autoNeed '+autoNeed()+' | SBC '+JSON.stringify(SBC))}catch(_){}
  L.push('online recal: '+[0,1,2,3,4].map(k=>RC[k]&&RC[k].n>=60?NM[k]+' a'+RC[k].a.toFixed(2)+' b'+RC[k].b.toFixed(2)+' n'+RC[k].n:NM[k]+' waiting').join(' ; '));
  if(TR)L.push('fast-forward: '+TR.nF+' bars, '+TR.src+', 15m evolving acc '+(()=>{const q=TR.recs.filter(e=>e.k==0);return pc1(q.filter(e=>(e.pe>.5)==!!e.y).length,q.length)+' vs frozen '+pc1(q.filter(e=>(e.pf>.5)==!!e.y).length,q.length)})());
  return L.join('\n')}
-function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max(.55,+($('th').value||.55));
+function renderTest(){renderRec();try{if(!BRUN)renderBench()}catch(_){}const B=$('tm');if(!B)return;const th=Math.max(.55,+($('th').value||.55));
  let h=`<div class="row" style="justify-content:space-between;align-items:center"><div class="k">TEST MODE · learning as the markets go by</div><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" id="tmon" ${TESTMODE?'checked':''}> ${TESTMODE?'ON':'OFF'}</label></div>
  <div class="note">Every closed bar the page logs its probabilities <b>before</b> the outcome exists, scores them later, and at each 15-minute roll retrains three candidate models (core features, + candlestick patterns, + recent-heavy training with extra weight on past confident mistakes). The champion is chosen on data it was not fitted on, and a challenger must win by a margin. Current champion: <b>${(TCFG.find(c=>c.id==CURCFG)||{}).label||CURCFG}</b>. Candlestick patterns (engulfing, hammer, shooting star, morning/evening star, three soldiers/crows, inside bar, doji, run length, body and wick ratios) are model inputs.</div>
  <div class="row" style="margin-top:8px"><select id="tmn" style="background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px"><option value="96" ${TNF==96?'selected':''}>Last 1 day</option><option value="288" ${TNF==288?'selected':''}>Last 3 days</option><option value="672" ${TNF==672?'selected':''}>Last 7 days</option></select><button id="tmrun" ${TRUN||BUSY?'disabled style="opacity:.5"':''}>▶ Run fast-forward test</button></div>`;
@@ -736,6 +752,48 @@ function renderTest(){renderRec();const B=$('tm');if(!B)return;const th=Math.max
  h+=`<details data-id="tmrep"><summary>Results report (copy and send it to me to evolve the model)</summary><textarea id="tmreptx" readonly rows="12" style="width:100%;font-size:12px;background:var(--card);color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:6px"></textarea><div class="row" style="margin-top:6px"><button id="tmcopy">Copy report</button><span class="k" id="tmcm"></span></div></details>`;
  const op=[...B.querySelectorAll('details')].map(d=>d.open);B.innerHTML=h;B.querySelectorAll('details').forEach((d,i)=>{if(op[i])d.open=true});
  $('tmon').onchange=e=>{TESTMODE=e.target.checked;lsSet(TMON,TESTMODE?'1':'0');renderTest()};$('tmn').onchange=e=>{TNF=+e.target.value;renderTest()};$('tmrun').onclick=()=>testRun(TNF);try{const ta=$('tmreptx');ta.value=tReport();$('tmcopy').onclick=async()=>{ta.value=tReport();ta.select();let ok=false;try{await navigator.clipboard.writeText(ta.value);ok=true}catch(_){try{ok=document.execCommand('copy')}catch(_){}}$('tmcm').textContent=ok?'Copied. Paste it into the chat.':'Press and hold the text, Select all, Copy.'}}catch(e){}}
+
+/* ================= DATA AUDIT + BENCHMARK LAB (candidate models vs the V25 baseline, on the real history this page loaded) ================= */
+function dataAudit(){const A=D.filter(x=>!x.forming),n=A.length,o={n,gaps:0,missing:0,dups:0,flat:0,zeroVol:0,bad:0,backwards:0,span:null,ageMin:null};if(n<2)return o;
+ for(let i=1;i<n;i++){const dt=A[i].t-A[i-1].t;if(dt==0)o.dups++;else if(dt<0)o.backwards++;else if(dt>9e5){o.gaps++;o.missing+=Math.round(dt/9e5)-1}}
+ for(const x of A){if(x.h==x.l)o.flat++;if(!(x.v>0))o.zeroVol++;if(x.h<Math.max(x.o,x.c)-1e-9||x.l>Math.min(x.o,x.c)+1e-9||!(x.c>0))o.bad++}
+ o.span=((A[n-1].t-A[0].t)/864e5).toFixed(1);o.ageMin=Math.round((Date.now()-(A[n-1].t+9e5))/6e4);
+ o.score=Math.max(0,100-Math.min(40,o.missing/n*2e3)-o.dups*5-o.backwards*10-o.bad*5-Math.min(15,o.flat/n*500)-Math.min(15,o.zeroVol/n*500));return o}
+const BKEY='btc15_bench_v1';let BR=null,BRUN=false,BPROG='';try{BR=JSON.parse(lsGet(BKEY)||'null')}catch(_){}
+const bSlice=(rows,f)=>{const q=rows.filter(f),w=q.filter(e=>(e.p>.5)==!!e.y).length;return{n:q.length,acc:q.length?w/q.length:null}};
+async function benchRun(){if(BRUN||!M.length||BUSY)return;BRUN=true;const t0=Date.now();
+ try{const n=tBars(),nT=Math.min(900,Math.floor((n-WU)*.3)),F=3,len=Math.floor(nT/F),start=n-F*len-96-5,KS=[0,2],ids=TCFG.map(c=>c.id),res={};
+  if(n<1500)throw new Error('Need at least 1,500 bars of history (you have '+n+')');
+  for(const id of ids){res[id]={};KS.forEach(k=>res[id][k]=[])}
+  for(let f=0;f<F;f++){const cut=start+f*len;
+   for(const cf of TCFG){BPROG='Fold '+(f+1)+'/'+F+' · training '+cf.id+' on bars before the test window…';renderBench();await tsleep(20);
+    const o=cfgOpts(cf,cut,null);o.ks=KS;const MS=await train(null,o);
+    MS.forEach(m=>{const k=HZ.indexOf(m.H);for(let i=cut;i<cut+len&&i+m.H<n;i++){const raw=NAMES.map(q=>CX[i][q]),r=m.fx(raw);res[cf.id][k].push({i,p:r.cal,y:c[i+m.H]>c[i]?1:0,nov:m.nov(raw),x:CX[i]})}})}}
+  const out={at:Date.now(),bars:n,test:F*len,folds:F,secs:Math.round((Date.now()-t0)/1e3),cfg:{},verdict:{}};
+  const llf=(p,y)=>{p=clamp(p,.001,.999);return-(y?Math.log(p):Math.log(1-p))};
+  for(const cf of TCFG){out.cfg[cf.id]={};for(const k of KS){const r=res[cf.id][k],N=r.length,B=res.base[k];let acc=0,ll=0,br=0;r.forEach(e=>{if((e.p>.5)==!!e.y)acc++;ll+=llf(e.p,e.y);br+=(e.p-e.y)**2});
+    const d=r.map((e,j)=>llf(B[j].p,B[j].y)-llf(e.p,e.y)),md=d.reduce((a,b)=>a+b,0)/N,se=Math.sqrt(d.reduce((a,b)=>a+(b-md)**2,0)/Math.max(1,N-1)/N)*Math.sqrt(HZ[k]),z=cf.id=='base'||!se?0:md/se;
+    const cs=r.filter(e=>Math.max(e.p,1-e.p)>=.55);
+    out.cfg[cf.id][k]={n:N,acc:acc/N,ll:ll/N,br:br/N,dLL:md,z,conf55:{n:cs.length,acc:cs.length?cs.filter(e=>(e.p>.5)==!!e.y).length/cs.length:null}}}}
+  out.slices={};const B0=res.base[0];out.slices.novel=[['low novelty',e=>e.nov<1.6],['high novelty',e=>e.nov>=1.6]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
+  out.slices.vol=[['low volatility',e=>e.x.vpct<.33],['mid',e=>e.x.vpct>=.33&&e.x.vpct<=.66],['high volatility',e=>e.x.vpct>.66]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
+  out.slices.trend=[['trending',e=>Math.abs(e.x.ts)>1],['ranging',e=>Math.abs(e.x.ts)<=1]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
+  out.slices.hour=[['00-06 UTC',e=>D[e.i].t%864e5<216e5],['06-12',e=>{const h=D[e.i].t%864e5;return h>=216e5&&h<432e5}],['12-18',e=>{const h=D[e.i].t%864e5;return h>=432e5&&h<648e5}],['18-24',e=>D[e.i].t%864e5>=648e5]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
+  const promo=[];for(const cf of TCFG){if(cf.id=='base'||cf.id=='candles')continue;const a=out.cfg[cf.id][0],b=out.cfg[cf.id][2];const ok=a.z>=2.2&&a.dLL>=.001&&b.z>-1.64&&a.acc>=out.cfg.base[0].acc;out.verdict[cf.id]=ok?'PROMOTED':(a.z>=1.64&&a.dLL>0?'promising, not proven':'no reliable gain');if(ok)promo.push(cf.id)}
+  PROMO=promo;try{localStorage.setItem('btc15_promo',JSON.stringify(PROMO))}catch(_){}
+  BR=out;try{localStorage.setItem(BKEY,JSON.stringify(out))}catch(_){}BPROG=promo.length?'Done. Promoted: '+promo.join(', ')+'. Takes effect at the next retrain (reload the page).':'Done. Nothing beat V25 reliably, so V25 stays in charge.'}
+ catch(e){BPROG='Benchmark stopped: '+(e&&e.message||e)}finally{BRUN=false;renderBench()}}
+function renderBench(){const B=$('bench');if(!B)return;const A=dataAudit(),q=A.score==null?'–':Math.round(A.score);
+ let h=`<div class="k">BENCHMARK LAB · every change must beat V25 on your real data before it is allowed to run</div>
+ <div class="g2" style="margin-top:6px"><div class="h"><div class="k">Data quality</div><div class="v ${q>=90?'up':q>=70?'':'dn'}">${q}/100</div><div class="s k">${A.n} bars · ${A.span||'–'} days · missing ${A.missing} · duplicates ${A.dups} · flat ${A.flat} · invalid ${A.bad}</div></div>
+ <div class="h"><div class="k">In charge now</div><div class="v">${PROMO.length?PROMO.join(' + '):'V25 baseline'}</div><div class="s k">promoted by benchmark: ${PROMO.length?PROMO.join(', '):'none'}</div></div></div>
+ <div class="row" style="margin-top:8px"><button id="bnrun" class="b" ${BRUN||BUSY||TRUN?'disabled':''}>${BRUN?'Running…':'Run benchmark vs V25'}</button><span class="k">${BPROG||'Takes a few minutes. Keep this tab open.'}</span></div>`;
+ if(BR){const nm={base:'V25 core',candles:'V25 + candles',xf:'+ new context features',all:'all features',evolved:'all + recency'},pcs=x=>x==null?'–':(x*100).toFixed(1)+'%';
+  h+=`<div class="note">Last run ${new Date(BR.at).toLocaleString()} · ${BR.test} out-of-sample bars in ${BR.folds} rolling folds, each model trained only on bars before its test window.</div>
+  <div class="scroll"><table class="t"><tr><th>Model</th><th>15m acc</th><th>15m log-loss</th><th>vs V25 (z)</th><th>1h acc</th><th>1h vs V25 (z)</th><th>Verdict</th></tr>`+TCFG.map(cf=>{const a=BR.cfg[cf.id]&&BR.cfg[cf.id][0],b=BR.cfg[cf.id]&&BR.cfg[cf.id][2];if(!a)return'';return`<tr><td>${nm[cf.id]||cf.id}</td><td>${pcs(a.acc)}</td><td>${a.ll.toFixed(4)}</td><td>${cf.id=='base'?'–':(a.dLL>=0?'+':'')+a.dLL.toFixed(4)+' ('+a.z.toFixed(1)+')'}</td><td>${pcs(b.acc)}</td><td>${cf.id=='base'?'–':b.z.toFixed(1)}</td><td>${cf.id=='base'?'baseline':(BR.verdict[cf.id]||'–')}</td></tr>`}).join('')+`</table></div>
+  <div class="note">A model is only promoted when z is 2.2 or more on 15m (strict, because several models are tried at once) and it is not clearly worse on 1h. A coin flip scores log-loss 0.6931. Slices below show V25 core accuracy on the same test bars:</div>
+  <div class="k">`+Object.entries(BR.slices).map(([g,a])=>a.map(([n2,s])=>n2+' '+pcs(s.acc)+' (n='+s.n+')').join(' · ')).join('<br>')+`</div>`}
+ B.innerHTML=h;const bt=$('bnrun');if(bt)bt.onclick=()=>benchRun()}
 
 /* ================= DIRECT MODE: the browser fetches Binance + Coinbase itself when no btc_live.py server is reachable =================
    Gives price, candles, taker volume, order book and recent trades. No derivatives (open interest, funding, liquidations) and no TradingView.
