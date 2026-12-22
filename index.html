@@ -207,7 +207,7 @@ async function train(prog,opt){const O=Object.assign({},opt||{});if(!O.fm)O.fm=V
   tr.forEach(i=>raw(i).forEach((x,j)=>sd[j]+=(x-mu[j])**2/tr.length));sd.forEach((x,j)=>sd[j]=Math.sqrt(x)||1);
   const ed=edges(tr.map(raw)),XN=[],XB=[];
   const nm=O.act?NF:NF25,XM=[];for(let i=WU;i<n;i++){const r=raw(i);XN[i]=r.map((x,j)=>clamp((x-mu[j])/sd[j],-4,4));XM[i]=XN[i].slice(0,nm);XB[i]=r.map((x,j)=>bin(x,ed[j]))}
-  const trd=O.trw?tr.flatMap(i=>Array(Math.max(1,Math.min(3,O.trw(i,k)|0))).fill(i)):tr;
+  const trF=O.rf?tr.filter(i=>O.rf(i)):tr,trd=O.trw?trF.flatMap(i=>Array(Math.max(1,Math.min(3,O.trw(i,k)|0))).fill(i)):trF;
   const Y=trd.map(lab),Yv=va.map(lab),Xb=trd.map(i=>XB[i]),Xbv=va.map(i=>XB[i]),Xn=trd.map(i=>XM[i]),Xnv=va.map(i=>XM[i]);
   const act=O.act?NAMES.map((q,j)=>j).filter(FMk):null,fg=gbt(Xb,Y,Xbv,Yv,5+k,act),fr=rf(Xb,Y,7+k,act),f1=mlp(Xn,Y,Xnv,Yv,1+k),f2=mlp(Xn,Y,Xnv,Yv,9+k);
   const P={GBT:[],RF:[],MLP:[]};for(let i=WU;i<n;i++){P.GBT[i]=fg(XB[i]);P.RF[i]=fr(XB[i]);P.MLP[i]=(f1(XM[i])+f2(XM[i]))/2}
@@ -387,7 +387,7 @@ function winBuild(basis){/* fit on calibration windows, report on the untouched 
  R.rel=[[.5,.6],[.6,.75],[.75,.9],[.9,1.01]].map(([lo,hi])=>{const T=te.filter(s=>{const p=wP(par,s.f),q=Math.max(p,1-p);return q>=lo&&q<hi});return{lo,hi,n:T.length,said:T.length?T.reduce((q,s)=>{const p=wP(par,s.f);return q+Math.max(p,1-p)},0)/T.length:null,hit:T.length?T.filter(s=>(wP(par,s.f)>=.5)==!!s.y).length/T.length:null}});
  /* does the model prior add anything beyond the Brownian distance? (lockbox) */
  const noTilt={...par,b:0};R.tiltGain=wscore(te,noTilt).ll-wscore(te,par).ll;R.skill=R.all.brown.ll-R.all.fit.ll;
- WR=R}
+ WR=R;try{peiBuild()}catch(e){PEI.err=String(e&&e.message||e)}}
 /* ---- live evaluation of one moment ---- */
 function wEval(o_){/* {ref, px, secLeft, p0, sigm, basisBps, pMkt, fee} -> everything the card shows */
  const tau=Math.max(0,o_.secLeft/60),d=Math.log(o_.px/o_.ref),sb=(o_.basisBps||WBASIS)/1e4,f=wfeat(d,tau,o_.sigm,sb,o_.p0==null?.5:o_.p0),P=wP(WPAR,f),den=Math.sqrt(o_.sigm*o_.sigm*tau+sb*sb);
@@ -640,6 +640,7 @@ function tWil(k,n){if(!n)return[0,1];const z=1.96,p=k/n,d=1+z*z/n,c0=(p+z*z/(2*n
 function cfgOpts(cf,n,mis){const o={n,fm:cf.fm,sp:cf.sp,sink:1,act:cf.act};if(cf.from)o.from=Math.max(WU,n-2000);if(cf.w){const rt=cf.from?o.from+(n-o.from)*.75*.65:WU+(n-WU)*.82*.65;o.trw=(i,k)=>1+(i>rt?1:0)+(mis&&mis.has(k+'|'+D[i].t)?1:0)}return o}
 /* held-out selection slice: the last 10% of rows, unseen by the fit of every configuration */
 function selScore(MS,n){let s=0,N=0,acc=0;const per=[];MS.forEach((m,k)=>{const H=m.H,mm=n-H-WU,g=Math.floor(mm*.95);let l=0,q=0,a=0;for(let i=WU+g+H;i<n-H;i++){const p=clamp(m.cal[i],.001,.999),y=c[i+H]>c[i];l-=y?Math.log(p):Math.log(1-p);q++;if((p>.5)==y)a++}per.push(q?l/q:null);if(q){s+=l/q;N++;acc+=a/q}});return{ll:N?s/N:9,acc:N?acc/N:0,per}}
+TCFG.push({id:'regime',label:'regime specialists (trending vs ranging)',fm:FMB,sp:null,spec:1});
 const TLIVE=()=>TCFG.filter(cf=>cf.id=='base'||cf.id=='candles'||PROMO.includes(cf.id));
 async function evolve(n,mis,champ,say){const R=[];for(const cf of TLIVE()){say&&say(cf);await tsleep(10);let MS;try{MS=await train(null,cfgOpts(cf,n,mis));R.push({c:cf,MS,sc:selScore(MS,n)})}catch(e){console.error('candidate '+cf.id+' failed: '+e.message)}}
  if(!R.length)throw new Error('no candidate trained')
@@ -715,6 +716,7 @@ function tReport(){const J=(TJ.length?TJ:tjLoad()),res=J.filter(e=>e.y!=null),L=
  L.push('15m calibration (stated confidence -> actual hit): '+B.map(([a,b])=>{const q=r0.filter(e=>{const m=Math.max(e.p,1-e.p);return m>=a&&m<b});return Math.round(a*100)+'-'+Math.min(100,Math.round(b*100))+'%: '+pc1(q.filter(e=>(e.p>.5)==!!e.y).length,q.length)}).join(' ; '));
  const gs={};r0.forEach(e=>{const g=e.g||'?';(gs[g]=gs[g]||[0,0]);gs[g][1]++;if((e.p>.5)==!!e.y)gs[g][0]++});L.push('15m by signal grade: '+Object.keys(gs).sort().map(g=>g+' '+pc1(gs[g][0],gs[g][1])).join(' ; '));
  const hb={};r0.forEach(e=>{const h=Math.floor(new Date(e.t).getUTCHours()/6)*6;(hb[h]=hb[h]||[0,0]);hb[h][1]++;if((e.p>.5)==!!e.y)hb[h][0]++});L.push('15m by UTC 6h block: '+Object.keys(hb).map(h=>h+'h '+pc1(hb[h][0],hb[h][1])).join(' ; '));
+ try{const v=PEI.val;if(v){const p=x=>x==null?'-':(x*100).toFixed(1)+'%';L.push('edge check ('+v.windows+' unseen windows): confident calls '+p(v.hitAll)+' right vs '+p(v.claimAll)+' claimed | PASS '+p(v.g.PASS.hit)+' n'+v.g.PASS.n+' (claimed '+p(v.g.PASS.claim)+') | CAUTION '+p(v.g.CAUTION.hit)+' n'+v.g.CAUTION.n+' | BLOCK '+p(v.g.BLOCK.hit)+' n'+v.g.BLOCK.n+' | gate: '+(PEI.gate||'advisory')+' | shrink: '+(PEI.useCal?'applied':'off')+' (dLL '+v.dLL.toFixed(4)+', z '+v.zLL.toFixed(1)+')')}else L.push('edge check: not built yet')}catch(_){}
  try{const A=dataAudit();L.push('data quality '+Math.round(A.score)+'/100 ('+A.n+' bars, '+A.span+' days, missing '+A.missing+', dups '+A.dups+', flat '+A.flat+', invalid '+A.bad+') | in charge: '+(PROMO.length?PROMO.join('+'):'V25 baseline'));if(BR){L.push('BENCHMARK '+new Date(BR.at).toISOString().slice(0,16)+' ('+BR.test+' oos bars): '+TCFG.map(cf=>{const a=BR.cfg[cf.id][0],b=BR.cfg[cf.id][2];return cf.id+' 15m '+(a.acc*100).toFixed(1)+'% ll '+a.ll.toFixed(4)+' z '+a.z.toFixed(1)+' | 1h '+(b.acc*100).toFixed(1)+'% z '+b.z.toFixed(1)+' -> '+(BR.verdict[cf.id]||'baseline')}).join(' ; '));L.push('V25 slices: '+Object.values(BR.slices).map(a=>a.map(([n2,s])=>n2+' '+(s.acc==null?'n/a':(s.acc*100).toFixed(0)+'%')+' n'+s.n).join(', ')).join(' ; '))}}catch(_){}
  {const ln=learnedNeed();L.push('learned gate: '+(ln?'min confidence '+Math.round(ln.t*100)+'% (hit '+(ln.p*100).toFixed(1)+'%, lower bound '+(ln.lb*100).toFixed(1)+'%, n='+ln.n+')':'none yet (no confidence level has been reliably above 50%)'))}
  try{const T=sbTally(SBL);L.push('scoreboard ending calls: '+T.end.w+'W '+T.end.l+'L late '+T.end.late+' none '+T.end.none+' | scalp: '+T.scalp.w+'W '+T.scalp.l+'L '+T.scalp.t+' timeout | autoNeed '+autoNeed()+' | SBC '+JSON.stringify(SBC))}catch(_){}
@@ -768,6 +770,10 @@ async function benchRun(){if(BRUN||!M.length||BUSY)return;BRUN=true;const t0=Dat
   for(const id of ids){res[id]={};KS.forEach(k=>res[id][k]=[])}
   for(let f=0;f<F;f++){const cut=start+f*len;
    for(const cf of TCFG){BPROG='Fold '+(f+1)+'/'+F+' · training '+cf.id+' on bars before the test window…';renderBench();await tsleep(20);
+    if(cf.spec){/* regime specialists: one model per regime (trending / ranging), trained only on that regime's earlier bars, blended 50/50 with the generalist; the regime is read from the bar itself (causal) */
+     const rg=i=>Math.abs(CX[i].ts)>1,sp={};for(const sd of [true,false]){let cnt=0;for(let i=WU;i<cut;i++)if(rg(i)==sd)cnt++;if(cnt<500){sp[sd]=null;continue}
+      const o=cfgOpts(TCFG[0],cut,null);o.ks=KS;o.rf=i=>rg(i)==sd;sp[sd]=await train(null,o);chk()}
+     KS.forEach(k=>{const bm=new Map(res.base[k].map(e=>[e.i,e]));for(let i=cut;i<cut+len&&i+HZ[k]<n;i++){const b=bm.get(i);if(!b)continue;const MS=sp[rg(i)],m=MS&&MS.find(q=>q.H==HZ[k]);let p=b.p;if(m){const raw=NAMES.map(q=>CX[i][q]);p=.5*b.p+.5*m.fx(raw).cal}res[cf.id][k].push({i,p,y:b.y,nov:b.nov,x:CX[i]})}});continue}
     const o=cfgOpts(cf,cut,null);o.ks=KS;const MS=await train(null,o);chk();
     MS.forEach(m=>{const k=HZ.indexOf(m.H);for(let i=cut;i<cut+len&&i+m.H<n;i++){const raw=NAMES.map(q=>CX[i][q]),r=m.fx(raw);res[cf.id][k].push({i,p:r.cal,y:c[i+m.H]>c[i]?1:0,nov:m.nov(raw),x:CX[i]})}})}}
   const out={at:Date.now(),bars:n,test:F*len,folds:F,secs:Math.round((Date.now()-t0)/1e3),cfg:{},verdict:{}};
@@ -780,7 +786,7 @@ async function benchRun(){if(BRUN||!M.length||BUSY)return;BRUN=true;const t0=Dat
   out.slices.vol=[['low volatility',e=>e.x.vpct<.33],['mid',e=>e.x.vpct>=.33&&e.x.vpct<=.66],['high volatility',e=>e.x.vpct>.66]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
   out.slices.trend=[['trending',e=>Math.abs(e.x.ts)>1],['ranging',e=>Math.abs(e.x.ts)<=1]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
   out.slices.hour=[['00-06 UTC',e=>D[e.i].t%864e5<216e5],['06-12',e=>{const h=D[e.i].t%864e5;return h>=216e5&&h<432e5}],['12-18',e=>{const h=D[e.i].t%864e5;return h>=432e5&&h<648e5}],['18-24',e=>D[e.i].t%864e5>=648e5]].map(([nm,fn])=>[nm,bSlice(B0,fn)]);
-  const promo=[];for(const cf of TCFG){if(cf.id=='base'||cf.id=='candles')continue;const a=out.cfg[cf.id][0],b=out.cfg[cf.id][2];const ok=a.z>=2.2&&a.dLL>=.001&&b.z>-1.64&&a.acc>=out.cfg.base[0].acc;out.verdict[cf.id]=ok?'PROMOTED':(a.z>=1.64&&a.dLL>0?'promising, not proven':'no reliable gain');if(ok)promo.push(cf.id)}
+  const promo=[];for(const cf of TCFG){if(cf.id=='base'||cf.id=='candles')continue;const a=out.cfg[cf.id][0],b=out.cfg[cf.id][2];const ok=a.z>=2.2&&a.dLL>=.001&&b.z>-1.64&&a.acc>=out.cfg.base[0].acc;if(cf.spec){out.verdict[cf.id]=ok?'beats V25 (worth building into the live model)':(a.z>=1.64&&a.dLL>0?'promising, not proven':'no reliable gain');continue}out.verdict[cf.id]=ok?'PROMOTED':(a.z>=1.64&&a.dLL>0?'promising, not proven':'no reliable gain');if(ok)promo.push(cf.id)}
   PROMO=promo;try{localStorage.setItem('btc15_promo',JSON.stringify(PROMO))}catch(_){}
   BR=out;try{localStorage.setItem(BKEY,JSON.stringify(out))}catch(_){}BPROG=promo.length?'Done. Promoted: '+promo.join(', ')+'. Takes effect at the next retrain (reload the page).':'Done. Nothing beat V25 reliably, so V25 stays in charge.'}
  catch(e){BPROG='Benchmark stopped: '+(e&&e.message||e)}finally{BRUN=false;renderBench()}}
@@ -789,7 +795,7 @@ function renderBench(){const B=$('bench');if(!B)return;const A=dataAudit(),q=A.s
  <div class="g2" style="margin-top:6px"><div class="h"><div class="k">Data quality</div><div class="v ${q>=90?'up':q>=70?'':'dn'}">${q}/100</div><div class="s k">${A.n} bars · ${A.span||'–'} days · missing ${A.missing} · duplicates ${A.dups} · flat ${A.flat} · invalid ${A.bad}</div></div>
  <div class="h"><div class="k">In charge now</div><div class="v">${PROMO.length?PROMO.join(' + '):'V25 baseline'}</div><div class="s k">promoted by benchmark: ${PROMO.length?PROMO.join(', '):'none'}</div></div></div>
  <div class="row" style="margin-top:8px"><button id="bnrun" class="b" ${BRUN||BUSY||TRUN?'disabled':''}>${BRUN?'Running…':'Run benchmark vs V25'}</button><span class="k">${BPROG||'Takes a few minutes. Keep this tab open.'}</span></div>`;
- if(BR){const nm={base:'V25 core',candles:'V25 + candles',xf:'+ new context features',all:'all features',evolved:'all + recency'},pcs=x=>x==null?'–':(x*100).toFixed(1)+'%';
+ if(BR){const nm={base:'V25 core',candles:'V25 + candles',xf:'+ new context features',all:'all features',evolved:'all + recency',regime:'regime specialists'},pcs=x=>x==null?'–':(x*100).toFixed(1)+'%';
   h+=`<div class="note">Last run ${new Date(BR.at).toLocaleString()} · ${BR.test} out-of-sample bars in ${BR.folds} rolling folds, each model trained only on bars before its test window.</div>
   <div class="scroll"><table class="t"><tr><th>Model</th><th>15m acc</th><th>15m log-loss</th><th>vs V25 (z)</th><th>1h acc</th><th>1h vs V25 (z)</th><th>Verdict</th></tr>`+TCFG.map(cf=>{const a=BR.cfg[cf.id]&&BR.cfg[cf.id][0],b=BR.cfg[cf.id]&&BR.cfg[cf.id][2];if(!a)return'';return`<tr><td>${nm[cf.id]||cf.id}</td><td>${pcs(a.acc)}</td><td>${a.ll.toFixed(4)}</td><td>${cf.id=='base'?'–':(a.dLL>=0?'+':'')+a.dLL.toFixed(4)+' ('+a.z.toFixed(1)+')'}</td><td>${pcs(b.acc)}</td><td>${cf.id=='base'?'–':b.z.toFixed(1)}</td><td>${cf.id=='base'?'baseline':(BR.verdict[cf.id]||'–')}</td></tr>`}).join('')+`</table></div>
   <div class="note">A model is only promoted when z is 2.2 or more on 15m (strict, because several models are tried at once) and it is not clearly worse on 1h. A coin flip scores log-loss 0.6931. Slices below show V25 core accuracy on the same test bars:</div>
@@ -896,7 +902,7 @@ async function pyPoll(){const now=Date.now();if(PM.pyBusy||now-PM.pyT<2000)retur
  try{const j=await dj(PYH+'/v2/updates/price/latest?ids[]='+PYID+'&parsed=true',5000),q=j.parsed&&j.parsed[0]&&j.parsed[0].price;if(!q)throw new Error('no price');pmPush(PM.py,+q.publish_time*1e3,+q.price*Math.pow(10,+q.expo));PM.pyErr=''}catch(e){PM.pyErr=String(e.message||e).slice(0,60)}PM.pyBusy=0}
 async function pyAt(ts){const k=Math.floor(ts/1e3);if(PM.pyH[k]!==undefined)return;PM.pyH[k]=0;
  try{const j=await dj(PYH+'/v2/updates/price/'+k+'?ids[]='+PYID+'&parsed=true',6000),q=j.parsed[0].price;pmPush(PM.py,+q.publish_time*1e3,+q.price*Math.pow(10,+q.expo))}catch(_){}}
-function pmFresh(arr,ms){const q=arr[arr.length-1];return q&&nowS()-q.t<ms?q:null}
+function pmFresh(arr,ms){const q=arr[arr.length-1];return q&&Math.abs(nowS()-q.t)<ms?q:null}
 function pmTick(){if(!PM.on)return;pmStart();const now=Date.now();
  if(PM.ws&&PM.got&&now-PM.got>20000){try{PM.ws.close()}catch(_){}}
  const live=PM.st=='live'&&pmFresh(PM.tk,10000);if(!live)pyPoll();
@@ -922,6 +928,84 @@ function pmView(W,bpx){const r={ref:null,px:null,src:'Binance spot only: NOT mat
  r.badge=`⚠ NOT MATCHED. Polymarket settles on a different price feed than Binance, so the target and current price here can be $10-$50 off. ${PM.err||'Connecting to the Polymarket price stream…'}`;return r}
 /* what Polymarket itself would call this window, from its own ticks (null when this page did not see both ends) */
 function pmWinRes(ws){const arr=PM.tk.length?PM.tk:PM.py;if(!arr.length)return null;const o=pmAtT(arr,ws,4000),c=pmAtT(arr,ws+9e5,4000);return o&&c&&c.t>=ws+9e5-4000?{open:o.v,close:c.v,src:arr===PM.tk?'Polymarket feed':'Pyth'}:null}
+/* ================= PREDICTIVE EDGE INTELLIGENCE =================
+   A second layer that CHALLENGES every window call before it is trusted. It never invents new inputs. It looks only at how this model's
+   own calls behaved on windows it had never seen (the gate + lockbox slices), and asks six questions:
+     1 favourable?      did calls of THIS confidence, at THIS time-left, actually win more than a coin flip? (claimed vs realised)
+     2 history          how many similar past setups exist, and how did they do?
+     3 models agree?    do the three independent models (GBT / RF / MLP) agree, and did disagreement historically cost accuracy?
+     4 regime           trending / ranging x calm / wild: has the model been right in THIS regime?
+     5 enough movement  is the distance from the target big enough versus the price-feed noise?
+     6 genuine or noise is the realised edge statistically distinguishable from luck (z >= 1.64, windows counted honestly)?
+   It is validated WALK-FORWARD on those same unseen windows (each judged using only earlier windows). It is only allowed to block calls
+   (gate) or to shrink probabilities (useCal) if that demonstrably improved results; otherwise it stays advisory and says so. */
+const PEI={led:null,val:null,C:null,thr:null,med:null,gate:false,useCal:false,err:'',n:0};
+const pQb=q=>Math.max(0,Math.min(9,Math.floor((q-.5)/.05))),pTb=tau=>tau>=9?0:tau>=4?1:2,pReg=(ts,sg,med)=>(Math.abs(ts)>1?'T':'R')+(sg>=med?'H':'L');
+const REGN={TH:'trending, wild',TL:'trending, calm',RH:'ranging, wild',RL:'ranging, calm'};
+function peiAdd(C,s){const qb=pQb(s.q),tb=pTb(s.tau),ks=[`0|${qb}|${tb}|${s.reg}`,`1|${qb}|${tb}`,`2|${qb}`];if(s.q>=.55)ks.push(`R|${s.reg}`,`D|${s.dh}`);
+ for(const k of ks){let a=C.get(k);if(!a){a={n:0,w:0};C.set(k,a)}a.n++;a.w+=s.hit}}
+const EFF=3;/* ~3 of the 7 checkpoints inside one window carry independent information; counting all 7 would overstate certainty */
+function peiJudge(C,d){/* d:{q,P,tau,reg,dh,dBps,basis} -> verdict */
+ const g=k=>C.get(k)||{n:0,w:0},qb=pQb(d.q),tb=pTb(d.tau);let lv=0,s=g(`0|${qb}|${tb}|${d.reg}`);if(s.n<45){lv=1;s=g(`1|${qb}|${tb}`)}if(s.n<45){lv=2;s=g(`2|${qb}`)}
+ const ne=s.n/EFF,hit=s.n?s.w/s.n:null,W=ne>=8?wil(hit,ne):null,sh=(s.w+30*d.q)/(s.n+30),ck=[];
+ /* 1 favourable (claimed vs realised) */
+ {let st='na',tx=`no history at this confidence yet (claims ${(d.q*100).toFixed(0)}%)`;if(W){st=W.lb>=.5?'ok':(hit<.5&&ne>=15?'bad':'weak');tx=`calls this confident (${(d.q*100).toFixed(0)}% claimed) were right ${(hit*100).toFixed(0)}% of the time on unseen windows (floor ${(W.lb*100).toFixed(0)}%, ~${Math.round(ne)} independent windows)`}ck.push({id:'fav',nm:'Statistically favourable',st,tx})}
+ /* 2 same type of setup */
+ {const lab=lv==0?'same confidence, time left and market regime':lv==1?'same confidence and time left':'same confidence only';ck.push({id:'hist',nm:'Similar setups in history',st:ne>=15&&lv<=1?'ok':ne>=8?'weak':'na',tx:ne>=8?`${Math.round(ne)} past windows (${lab}) · ${(hit*100).toFixed(0)}% right`:`too few similar past windows (${Math.round(ne)}) to judge`})}
+ /* 3 models agree */
+ {const dh=g('D|1'),dl=g('D|0');let st='ok',tx='the three models (GBT, RF, MLP) agree closely';
+  if(d.dh==null){st='na';tx='model spread unavailable'}
+  else if(d.dh){const nh=dh.n/EFF,nl=dl.n/EFF,ph=dh.n?dh.w/dh.n:.5,pl=dl.n?dl.w/dl.n:.5,se=Math.sqrt(ph*(1-ph)/Math.max(1,nh)+pl*(1-pl)/Math.max(1,nl)),z=nh>=15&&nl>=15&&se?(pl-ph)/se:0;
+   if(z>=1.28){st='bad';tx=`the models disagree, and when they did before, accuracy fell from ${(pl*100).toFixed(0)}% to ${(ph*100).toFixed(0)}%`}else{st='weak';tx='the models disagree more than usual (history shows no clear accuracy loss yet)'}}
+  ck.push({id:'agree',nm:'Models agree',st,tx})}
+ /* 4 regime */
+ {const r=g('R|'+d.reg),nr=r.n/EFF,pr=r.n?r.w/r.n:null,Wr=nr>=8?wil(pr,nr):null;let st='na',tx=`regime: ${REGN[d.reg]}, not enough history`;
+  if(Wr){st=Wr.lb>=.5?'ok':(pr<.5&&nr>=15?'bad':'weak');tx=`in ${REGN[d.reg]} markets its confident calls were right ${(pr*100).toFixed(0)}% (~${Math.round(nr)} windows)`}ck.push({id:'reg',nm:'Regime favourable',st,tx})}
+ /* 5 enough movement */
+ {const u=d.dBps/Math.max(d.basis||1.5,.5);ck.push({id:'move',nm:'Enough movement vs noise',st:u>=2?'ok':u>=1?'weak':'bad',tx:`the price is ${u.toFixed(1)}x the reference-price noise away from the target (${d.dBps.toFixed(1)} bps)`})}
+ /* 6 genuine or noise */
+ {let st='na',tx='not enough history to separate skill from luck';if(ne>=8){const z=(hit-.5)/Math.sqrt(.25/ne);st=z>=1.64?'ok':hit<.5?'bad':'weak';tx=`edge over a coin flip is ${z.toFixed(1)} standard errors (${z>=1.64?'unlikely to be luck':'could still be luck'}; needs 1.6)`}ck.push({id:'gen',nm:'Genuine, not noise',st,tx})}
+ const WT={fav:.3,hist:.1,agree:.2,reg:.15,move:.1,gen:.15},SV={ok:1,weak:.4,na:.5,bad:0};let sc=0;ck.forEach(c=>sc+=WT[c.id]*SV[c.st]);sc=Math.round(sc*100);
+ const bad=ck.filter(c=>c.st=='bad'),fav=ck[0].st,verdict=(fav=='bad'||bad.length>=2)?'BLOCK':(sc>=70&&!bad.length)?'PASS':'CAUTION';
+ return{verdict,score:sc,checks:ck,why:(bad[0]||ck.find(c=>c.st=='weak')||ck[0]).tx,shrunk:sh,hit,n:s.n,lv}}
+/* ---- build the ledger of unseen windows, validate the layer walk-forward, decide what it is allowed to do ---- */
+function peiBuild(){PEI.led=null;PEI.val=null;PEI.C=null;PEI.gate=false;PEI.useCal=false;PEI.err='';PEI.n=0;
+ if(!M.length||!WR||!D.some(x=>x.m))return;const M0=M[0];if(!M0.P||!M0.P.GBT||!M0.cal)return;
+ const dis=r=>{const v=[M0.P.GBT[r],M0.P.RF[r],M0.P.MLP[r]];return v.some(x=>x==null||!isFinite(x))?null:Math.max(...v)-Math.min(...v)};
+ const dv=M0.va.map(dis).filter(x=>x!=null).sort((a,b)=>a-b);if(dv.length<100)return;PEI.thr=dv[Math.floor(dv.length*.67)];
+ const S=[],sgs=[];for(const r of M0.ga.concat(M0.te)){const i=r+1;if(i>=D.length||!D[i].m||D[i].m.length!=15)continue;const ref=o[i],sg=wsig(i),p0=M0.cal[r],y=c[i]>=ref?1:0,x=CX[r],dr=dis(r);if(dr==null||!isFinite(sg))continue;sgs.push(sg);
+  for(const e of WCK){const d=Math.log(D[i].m[e-1]/ref),tau=15-e,f=wfeat(d,tau,sg,WBASIS/1e4,p0),P=wP(WPAR,f);S.push({i,e,tau,y,P,q:Math.max(P,1-P),hit:(P>=.5)==!!y?1:0,dh:dr>PEI.thr?1:0,dBps:Math.abs(d)*1e4,ts:x.ts,sg})}}
+ if(S.length<700)return;sgs.sort((a,b)=>a-b);PEI.med=sgs[sgs.length>>1];S.forEach(s=>s.reg=pReg(s.ts,s.sg,PEI.med));S.sort((a,b)=>a.i-b.i||a.e-b.e);PEI.n=S.length;
+ const R=peiValidate(S),val=R.val,C=R.C;
+ PEI.val=val;PEI.gate=val.gate;PEI.useCal=val.useCal;PEI.C=C;PEI.led=true}
+function peiValidate(S){/* S sorted by window index; returns the walk-forward validation + the final counters */
+ /* walk-forward: judge each window using ONLY windows that ended before it started */
+ const C=new Map(),V={all:{n:0,w:0,q:0},PASS:{n:0,w:0,q:0},CAUTION:{n:0,w:0,q:0},BLOCK:{n:0,w:0,q:0},llP:0,llS:0,nl:0,dl:[]};let j=0;
+ while(j<S.length){let k=j;while(k<S.length&&S[k].i==S[j].i)k++;
+  for(let t=j;t<k;t++){const s=S[t];const J=peiJudge(C,{q:s.q,P:s.P,tau:s.tau,reg:s.reg,dh:s.dh,dBps:s.dBps,basis:WBASIS});const side=s.P>=.5?1:-1,pS=side>0?J.shrunk:1-J.shrunk;
+   if(C.size){V.llP+=ll1(s.P,s.y);V.llS+=ll1(pS,s.y);V.nl++;V.dl.push(ll1(s.P,s.y)-ll1(pS,s.y))}
+   if(s.q>=.6){V.all.n++;V.all.w+=s.hit;V.all.q+=s.q;const b=V[J.verdict];b.n++;b.w+=s.hit;b.q+=s.q}}
+  for(let t=j;t<k;t++)peiAdd(C,S[t]);j=k}
+ const h=a=>a.n?a.w/a.n:null,cq=a=>a.n?a.q/a.n:null,add=(x,y)=>({n:x.n+y.n,w:x.w+y.w,q:x.q+y.q});
+ /* the question that matters is NOT "did this group win more" (higher-confidence calls win more by construction) but "did it win LESS THAN IT CLAIMED"; a gate may only block groups that fell short of their own claims */
+ const exc=a=>{if(!a.n)return{ex:null,z:0,ne:0};const ne=a.n/EFF,ex=a.w/a.n-a.q/a.n,qq=Math.min(.97,Math.max(.03,a.q/a.n)),z=ne>=8?ex/Math.sqrt(qq*(1-qq)/ne):0;return{ex,z,ne}};
+ const rest=add(V.CAUTION,V.BLOCK),eB=exc(V.BLOCK),eR=exc(rest),eP=exc(V.PASS);
+ const m=V.dl.length?V.dl.reduce((a,b)=>a+b,0)/V.dl.length:0,se=V.dl.length>2?Math.sqrt(V.dl.reduce((a,b)=>a+(b-m)**2,0)/(V.dl.length-1)/V.dl.length)*Math.sqrt(EFF):0,zLL=se?m/se:0;
+ const val={n:S.length,windows:new Set(S.map(s=>s.i)).size,nq:V.all.n,hitAll:h(V.all),claimAll:cq(V.all),g:{PASS:{n:V.PASS.n,hit:h(V.PASS),claim:cq(V.PASS),ex:eP.ex,z:eP.z},CAUTION:{n:V.CAUTION.n,hit:h(V.CAUTION),claim:cq(V.CAUTION)},BLOCK:{n:V.BLOCK.n,hit:h(V.BLOCK),claim:cq(V.BLOCK),ex:eB.ex,z:eB.z},REST:{n:rest.n,hit:h(rest),claim:cq(rest),ex:eR.ex,z:eR.z}},cover:V.all.n?V.PASS.n/V.all.n:0,dLL:m,zLL};
+ val.gate=eR.ne>=40&&eR.ex<=-.02&&eR.z<=-1.28?'nonpass':(eB.ne>=25&&eB.ex<=-.03&&eB.z<=-1.28?'block':null);
+ val.useCal=V.nl>=500&&m>=.001&&zLL>=1.64;
+ return{val,C}}
+function peiLive(ev,st,side){/* judge the live window call with everything learned so far */
+ if(!PEI.C||PEI.med==null)return null;const x=CX[LB];if(!x)return null;const M0=M[0];let dh=null;try{const v=[M0.P.GBT[LB],M0.P.RF[LB],M0.P.MLP[LB]];if(v.every(q=>q!=null&&isFinite(q)))dh=Math.max(...v)-Math.min(...v)>PEI.thr?1:0}catch(_){}
+ const q=side>0?ev.P:1-ev.P,sg=st.sigm==null?PEI.med:st.sigm,J=peiJudge(PEI.C,{q:Math.max(q,.5),P:ev.P,tau:Math.max(0,st.secLeft/60),reg:pReg(x.ts,sg,PEI.med),dh,dBps:Math.abs(ev.dBps),basis:st.basis||WBASIS});
+ J.Pc=side>0?J.shrunk:1-J.shrunk;J.reg=pReg(x.ts,sg,PEI.med);return J}
+function peiVal(){const v=PEI.val;if(!v)return`<div class="note">The edge check needs the loaded 15m history with 1-minute detail attached (or live history) before it can learn how reliable this model's calls were on unseen windows.</div>`;
+ const p=x=>x==null?'–':(x*100).toFixed(1)+'%',gr=(n,g)=>`${n} ${p(g.hit)} right vs ${p(g.claim)} claimed (n=${g.n})`;
+ return`<div class="note"><b>Edge check, validated on ${v.windows} unseen windows (${v.nq} confident calls ≥60%), each judged only with earlier windows:</b> all confident calls ${p(v.hitAll)} right vs ${p(v.claimAll)} claimed · ${gr('PASS',v.g.PASS)} · ${gr('CAUTION',v.g.CAUTION)} · ${gr('BLOCK',v.g.BLOCK)}.<br>
+ <b>${PEI.gate?'ENFORCING ('+(PEI.gate=='nonpass'?'anything short of PASS':'BLOCK verdicts')+' holds the trade call at WAIT): that group measurably fell short of its own claims on unseen windows.':'ADVISORY: shown but does not change the trade call, because no group has yet been proven to fall short of its claimed accuracy.'}</b> Probability shrink toward realised accuracy: ${PEI.useCal?'APPLIED (log-loss improved by '+v.dLL.toFixed(4)+', '+v.zLL.toFixed(1)+' standard errors)':'not applied (log-loss change '+(v.dLL>=0?'+':'')+v.dLL.toFixed(4)+', '+v.zLL.toFixed(1)+' standard errors; needs +0.0010 and 1.6)'}.</div>`}
+function peiHtml(J){if(!J)return'';const ic={ok:'✓',weak:'⚠',bad:'✗',na:'·'},cl={ok:'up',weak:'',bad:'dn',na:''};
+ return`<div class="sub2"><b>Edge check</b> <span class="badge ${J.verdict=='PASS'?'ex':'es'}">${J.verdict} · ${J.score}/100</span> <span class="k">${REGN[J.reg]||''}${PEI.gate?' · enforcing':' · advisory'}</span>
+ <ul>${J.checks.map(c=>`<li class="${cl[c.st]}"><b>${ic[c.st]} ${c.nm}:</b> ${c.tx}</li>`).join('')}</ul>${J.hit!=null?`<div class="note">Claimed ${(Math.max(J.shrunk,0)>0?'':'')}vs realised: reliability-adjusted probability of this side ≈ ${(J.shrunk*100).toFixed(0)}%${PEI.useCal?' (used for the gate)':' (shown only)'}.</div>`:''}</div>`}
 /* ---- UI ---- */
 const $=id=>document.getElementById(id),fx=x=>Math.round(x).toLocaleString('en-US'),pc=(x,d=1)=>(x*100).toFixed(d)+'%';
 const SRCL={exec:['EXECUTED taker flow (real trade data)','ex'],est:['ESTIMATED from candle shape (no trade data in this CSV)','es'],sim:['SIMULATED flow (demo data)','es']};
@@ -1127,7 +1211,11 @@ function ctxSignals(side){/* informational only: live derivatives/flow context t
 function winDecision(ev,st){
  const need=(nz('wneed')||autoNeed())/100,em=(nz('wedge')||0)/100,pro=[],con=[],tau=ev.tau;
  if(st.px==null||st.ref==null||!isFinite(ev.P))return null;
- const G=endGate(ev,{secLeft:st.secLeft,need,basis:st.basis}),side=G.side,Ps=G.Ps,why=[...G.why],priceWhy=[];
+ const side0=ev.P>=.5?1:-1;let pei=null;try{pei=peiLive(ev,st,side0)}catch(_){}
+ const evG=pei&&PEI.useCal&&pei.Pc!=null?Object.assign({},ev,{P:pei.Pc}):ev;
+ const G=endGate(evG,{secLeft:st.secLeft,need,basis:st.basis}),side=G.side,Ps=G.Ps,why=[...G.why],priceWhy=[];
+ if(pei&&PEI.gate&&(PEI.gate=='nonpass'?pei.verdict!='PASS':pei.verdict=='BLOCK'))why.push('Edge check holds this call ('+pei.verdict+'): '+pei.why);
+
  if(st.sigm==null)why.unshift('No volatility estimate yet');
  let edgeSide=null,unpriced=false;if(ev.edge==null)unpriced=true;
  else{edgeSide=side>0?ev.edge.up:ev.edge.dn;if(edgeSide<em)priceWhy.push(`Edge after fees is ${(edgeSide*100).toFixed(1)} points on ${sideTxt(side)}, below your ${(em*100).toFixed(1)}-point minimum`)}
@@ -1148,7 +1236,7 @@ function winDecision(ev,st){
  let grade='n/a',gs=null;if(edgeSide!=null||unpriced){const tm=st.secLeft>=45&&st.secLeft<=780?1:st.secLeft>=15?.5:0,liq=st.mode=='live'&&SNAP.book&&SNAP.book.binance?clamp(1-(SNAP.book.binance.spreadBps||0)/4,0,1):.6;
   gs=Math.round(100*((edgeSide==null?0:.4*clamp(edgeSide/.10,0,1))+.25*clamp((Ps-.5)/.35,0,1)+.15*tm+.1*clamp(Math.abs(ev.dBps)/(2*Math.max(st.basis,.5)),0,1)+.1*liq));if(edgeSide==null)gs=Math.min(99,Math.round(gs/.6));grade=gs>=85?'A+':gs>=72?'A':gs>=58?'B':gs>=45?'C':'F';if(hard&&RK.indexOf(grade)>1)grade='C'}
  const maxPay=Math.max(0,Ps-em-(nz('wfee')||0)/100);
- return{unpriced,side,Ps,dir,core,whyCore,why,pro,con,al:ic.al,conf:{score:cs,label:cs>=70?'High':cs>=45?'Medium':'Low',P,WT},grade,gs,edgeSide,maxPay}}
+ return{unpriced,side,Ps,dir,core,whyCore,why,pro,con,al:ic.al,conf:{score:cs,label:cs>=70?'High':cs>=45?'Medium':'Low',P,WT},grade,gs,edgeSide,maxPay,pei}}
 function drawWin(ev,st){const cv=$('wc');if(!cv)return;const r=devicePixelRatio||1,w=cv.clientWidth,hh=cv.clientHeight;cv.width=w*r;cv.height=hh*r;const g=cv.getContext('2d');g.scale(r,r);
  const cs=getComputedStyle(document.documentElement),col=n=>cs.getPropertyValue(n).trim()||'#888',X=m=>28+(w-52)*m/15,Y=p=>hh-18-(hh-30)*p,sg=st.sigm,sb=st.basis/1e4;
  g.clearRect(0,0,w,hh);g.font='10px system-ui';g.fillStyle=col('--mut');g.strokeStyle=col('--bd');g.lineWidth=1;
@@ -1178,6 +1266,7 @@ function renderWin(){const st=winState(),B=$('wout');if(!B)return;
  ${pMkt==null?`<div class="note">Fair price: UP ${c1(ev.P)} · DOWN ${c1(1-ev.P)}. Enter the market's UP price above to see the edge. Buying ${sideTxt(dd.side)} is only worth it below about <b>${c1(dd.maxPay)}</b> (probability minus your edge and fee margins).</div>`:`<div class="note">Market UP ${c1(pMkt)} · edge after fees: UP <b class="${ev.edge.up>0?'up':'dn'}">${(ev.edge.up*100).toFixed(1)}</b> · DOWN <b class="${ev.edge.dn>0?'up':'dn'}">${(ev.edge.dn*100).toFixed(1)}</b> points. A high probability is not an edge if the market already prices it in.</div>`}
  <canvas id="wc" style="height:150px;margin-top:6px"></canvas><div class="note">Blue: P(finish above) as the window went. Dashed grey: if the price just holds here. Green/red dashed: your minimum probability. If price holds: ${ev.hold.filter(q=>q.p!=null).map(q=>q.m+'m left → '+pc(q.p,0)).join(' · ')||'–'}.</div>
  ${dd.why.length?`<div class="sub2"><b>Why WAIT</b>${li(dd.why)}</div>`:''}<div class="sub2"><b>Supporting</b>${li(dd.pro)}</div><div class="sub2"><b>Conflicting</b>${li(dd.con)}</div>
+ ${peiHtml(dd.pei)}<details><summary>Edge check: how it was validated</summary>${peiVal()}</details>
  <details><summary>How these four are defined</summary><div class="note"><b>Direction</b> = which side the model thinks is more likely to finish ahead, and by how much. It always shows a side, even when you should not trade.<br><b>Trade call</b> = UP/DOWN only if every gate passes (probability ≥ your minimum, edge over the market price ≥ your minimum after fees, enough time left, exchanges agree, spread sane, price clear of reference noise, the window model not contradicted on the lockbox); otherwise WAIT.<br><b>Confidence</b> = how much to trust the probability number itself: out-of-sample validation of the window model (${pc(cf.WT.validation,0)} weight), price noise vs distance, source agreement, availability of a 15m prior, and whether derivatives/flow context agrees. It does not measure how big the probability is.<br><b>Setup grade</b> = how favorable the entire trade is: edge over the price, probability, time left, reference noise and liquidity. A strong signal at a bad price gets a poor grade.<br>Confidence parts: ${Object.keys(cf.WT).map(q=>q+' '+pc(cf.P[q],0)).join(', ')}.${st.p0src?'<br>Prior used: '+st.p0src+'.':''}<br>Model: logit P = ${WPAR.a.toFixed(2)}·z + ${WPAR.b.toFixed(2)}·tilt + ${WPAR.c.toFixed(2)}, z = distance ÷ √(σ²·minutes left + noise²). Derivatives, order-book and TradingView context are shown as supporting/conflicting evidence and feed Confidence and Grade, but they are not in the probability, because this page has no history of them to validate a weight.</div></details>
  ${winVal()}`;
  B.querySelectorAll('details').forEach((d,i)=>{if(op[i]!==undefined)d.open=op[i]});drawWin(ev,st);LASTW={st,ev,dd};sbLive(st,ev,dd);try{renderCalls()}catch(_){}renderWhy();if(st.mode=='live')renderSB()}
